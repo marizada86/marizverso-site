@@ -19,6 +19,9 @@ export function createAdminLab(lab){
   const id=body.user.id;
   return roles.all(id).some(x=>x.role===required)?id:null;
  }
+ const staffReady=id=>!!db.prepare('SELECT 1 FROM auth_users WHERE id=? AND twoFactorEnabled=1').get(id);
+ // Staff (any active role) without MFA enrolled: used to warn on the account page; actions already require an MFA session.
+ function staffMfaPending(userId){return roles.all(userId).length>0&&!staffReady(userId)}
  // Recheck current role in the same transaction as changes; never trust a caller's claimed role.
  function stillAuthorized(id,role){return roles.all(id).some(x=>x.role===role)}
  function audit(actorId,action,subjectType,subjectId,at){
@@ -55,6 +58,8 @@ export function createAdminLab(lab){
    if(!stillAuthorized(id,'admin'))return fail();
    const user=db.prepare("SELECT id FROM site_users WHERE id=? AND status='active' AND email_verified_at IS NOT NULL").get(targetId);
    if(!user)return fail();
+   // B-003: staff roles only for accounts with two-step verification enrolled (MFA cannot be disabled through the allowed routes).
+   if(mode==='grant'&&!staffReady(targetId))return {ok:false,message:'A conta precisa ativar a verificação em duas etapas antes de receber um papel da equipe.'};
    const existing=db.prepare('SELECT id FROM site_role_grants WHERE user_id=? AND role=? AND revoked_at IS NULL').get(targetId,role);
    const now=timestamp();
    if(mode==='grant'&&!existing)db.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run(randomUUID(),targetId,role,id,now);
@@ -89,5 +94,5 @@ export function createAdminLab(lab){
    return {ok:true,changed:true,amount};
   }).immediate();
  }
- return {reviewQueue,decide,team,setTeamRole,history,grantCredits};
+ return {reviewQueue,decide,team,setTeamRole,history,grantCredits,staffMfaPending};
 }
