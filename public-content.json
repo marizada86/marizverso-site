@@ -1,0 +1,948 @@
+{
+  "roblox": {
+    "models": [
+      [
+        "personagens/sintese.svg",
+        "A Síntese Abissal"
+      ],
+      [
+        "personagens/adam.svg",
+        "Adam"
+      ],
+      [
+        "personagens/aila.svg",
+        "Aila"
+      ],
+      [
+        "personagens/amatsu.svg",
+        "Amatsu-Mikaboshi"
+      ],
+      [
+        "personagens/aranel.svg",
+        "Aranel Aetherion"
+      ],
+      [
+        "personagens/aranis.svg",
+        "Aranis Vellen"
+      ],
+      [
+        "personagens/arch_hag.svg",
+        "Arch-hag das Docas"
+      ],
+      [
+        "personagens/arlindo.svg",
+        "Arlindo Orlando"
+      ],
+      [
+        "personagens/arlindo_ruckus.svg",
+        "Arlindo Ruckus"
+      ],
+      [
+        "personagens/arondir.svg",
+        "Arondir Vellen"
+      ],
+      [
+        "personagens/astherion.svg",
+        "Astherion"
+      ],
+      [
+        "personagens/atendente.svg",
+        "Atendente da pousada"
+      ],
+      [
+        "personagens/barbara.svg",
+        "Bárbara Blackthorn"
+      ],
+      [
+        "personagens/beholder.svg",
+        "Beholder"
+      ],
+      [
+        "personagens/bella.svg",
+        "Bella"
+      ],
+      [
+        "personagens/blogbog.svg",
+        "Blogbog"
+      ],
+      [
+        "personagens/bromnor.svg",
+        "Bromnor Martelo da Luz"
+      ],
+      [
+        "personagens/brook.svg",
+        "Brook França"
+      ],
+      [
+        "personagens/cassandra.svg",
+        "Cassandra"
+      ],
+      [
+        "personagens/corvus.svg",
+        "Corvus"
+      ],
+      [
+        "personagens/nidhogg.svg",
+        "Criatura da raiz — Nidhogg no acervo"
+      ],
+      [
+        "personagens/cultista_segundo.svg",
+        "Cultista do segundo sacrifício"
+      ],
+      [
+        "personagens/cultista_generico.svg",
+        "Cultista genérico"
+      ],
+      [
+        "personagens/cultista_voluntario.svg",
+        "Cultista voluntário"
+      ],
+      [
+        "personagens/dante.svg",
+        "Dante Infernum"
+      ],
+      [
+        "personagens/death_tyrant.svg",
+        "Death Tyrant (Kein + Beholder)"
+      ],
+      [
+        "personagens/defensor_arqueiro.svg",
+        "Defensor de Aluris — arqueiro"
+      ],
+      [
+        "personagens/defensor_lanceiro.svg",
+        "Defensor de Aluris — lanceiro"
+      ],
+      [
+        "personagens/demonio_pousada.svg",
+        "Demônio da pousada"
+      ],
+      [
+        "personagens/durvall.svg",
+        "Durvall"
+      ],
+      [
+        "personagens/elfo_prisioneiro.svg",
+        "Elfo prisioneiro do ritual"
+      ],
+      [
+        "personagens/erik.svg",
+        "Erik Blackthorn"
+      ],
+      [
+        "personagens/ernesto.svg",
+        "Ernesto Serna"
+      ],
+      [
+        "personagens/eroth.svg",
+        "Eroth (sacerdote do resgate)"
+      ],
+      [
+        "personagens/ezro.svg",
+        "Ezro"
+      ],
+      [
+        "personagens/figura_mascarada.svg",
+        "Figura mascarada antes da identificação"
+      ],
+      [
+        "personagens/frank.svg",
+        "Frank Blackthorn"
+      ],
+      [
+        "personagens/gargula.svg",
+        "Gárgulas da Biblioteca"
+      ],
+      [
+        "personagens/garoto.svg",
+        "Garoto resgatado"
+      ],
+      [
+        "personagens/ghaunadaur_proxy.svg",
+        "Ghaunadaur"
+      ],
+      [
+        "personagens/gilly.svg",
+        "Gilly"
+      ],
+      [
+        "personagens/grazzt.svg",
+        "Graz'zt"
+      ],
+      [
+        "personagens/guarda_celestial.svg",
+        "Guarda celestial — representante DRAFT"
+      ],
+      [
+        "personagens/guarda_elfico.svg",
+        "Guarda élfico — representante DRAFT"
+      ],
+      [
+        "personagens/guardiao_copia.svg",
+        "Guardião Alado — cópia"
+      ],
+      [
+        "personagens/guardiao_verdadeiro.svg",
+        "Guardião Alado — verdadeiro"
+      ],
+      [
+        "personagens/hrothgar.svg",
+        "Hrothgar"
+      ],
+      [
+        "personagens/humano_faminto.svg",
+        "Humano faminto e forças antigas"
+      ],
+      [
+        "personagens/illithar.svg",
+        "Illithar Temil"
+      ],
+      [
+        "personagens/joao.svg",
+        "João Barbosa"
+      ],
+      [
+        "personagens/john.svg",
+        "John Tobias"
+      ],
+      [
+        "personagens/joseph.svg",
+        "Joseph Tobias"
+      ],
+      [
+        "personagens/juiblex.svg",
+        "Juiblex"
+      ],
+      [
+        "personagens/kayron.svg",
+        "Kayron"
+      ],
+      [
+        "personagens/kein.svg",
+        "Kein"
+      ],
+      [
+        "personagens/korrak.svg",
+        "Korrak"
+      ],
+      [
+        "personagens/kraken.svg",
+        "Kraken"
+      ],
+      [
+        "personagens/kukan.svg",
+        "Kūkan Shito"
+      ],
+      [
+        "personagens/lazaro.svg",
+        "Lázaro Costa"
+      ],
+      [
+        "personagens/leoric.svg",
+        "Leoric"
+      ],
+      [
+        "personagens/livrinho.svg",
+        "Livrinho"
+      ],
+      [
+        "personagens/lu_yueh.svg",
+        "Lu Yueh"
+      ],
+      [
+        "personagens/luna.svg",
+        "Luna Aetherion"
+      ],
+      [
+        "personagens/maelor.svg",
+        "Maelor"
+      ],
+      [
+        "personagens/helion.svg",
+        "Mago Helion"
+      ],
+      [
+        "personagens/malcanthet.svg",
+        "Malcanthet"
+      ],
+      [
+        "personagens/marciela.svg",
+        "Marciela"
+      ],
+      [
+        "personagens/martim.svg",
+        "Martim Mandela"
+      ],
+      [
+        "personagens/master_cruelties.svg",
+        "Master of Cruelties"
+      ],
+      [
+        "personagens/matisse.svg",
+        "Matisse"
+      ],
+      [
+        "personagens/molydeus.svg",
+        "Molydeus — carcereiros de Durao"
+      ],
+      [
+        "personagens/morador_elfo.svg",
+        "Morador elfo — figurante DRAFT"
+      ],
+      [
+        "personagens/morador_idoso.svg",
+        "Morador idoso — figurante DRAFT"
+      ],
+      [
+        "personagens/moradora_elfa.svg",
+        "Moradora elfa — figurante DRAFT"
+      ],
+      [
+        "personagens/moradora_humana.svg",
+        "Moradora humana — figurante DRAFT"
+      ],
+      [
+        "personagens/morto_animado.svg",
+        "Mortos animados"
+      ],
+      [
+        "personagens/nero.svg",
+        "Nero Infernum"
+      ],
+      [
+        "personagens/nobre_elfa.svg",
+        "Nobre elfa — figurante DRAFT"
+      ],
+      [
+        "personagens/nobre_elfo.svg",
+        "Nobre elfo — figurante DRAFT"
+      ],
+      [
+        "personagens/nobre_humana.svg",
+        "Nobre humana — figurante DRAFT"
+      ],
+      [
+        "personagens/notivago.svg",
+        "Notívagos e exército abissal"
+      ],
+      [
+        "personagens/nyrelia.svg",
+        "Nyrelia"
+      ],
+      [
+        "personagens/nyxara.svg",
+        "Nyxara"
+      ],
+      [
+        "personagens/discipulo.svg",
+        "O Discípulo Pestilento"
+      ],
+      [
+        "personagens/paulo.svg",
+        "Paulo Ruckus"
+      ],
+      [
+        "personagens/rafael.svg",
+        "Rafael"
+      ],
+      [
+        "personagens/reaper.svg",
+        "Reaper do Estige"
+      ],
+      [
+        "personagens/rebelde_grimholder.svg",
+        "Rebelde Grimholder genérico"
+      ],
+      [
+        "personagens/receptaculo.svg",
+        "Receptáculo de Juiblex em Thullgrime"
+      ],
+      [
+        "personagens/satanaxe.svg",
+        "Satanaxe / Xar'gath"
+      ],
+      [
+        "personagens/sendrinah_proxy.svg",
+        "Sendrinah"
+      ],
+      [
+        "personagens/dusk.svg",
+        "Sevrin Dusk / Mestre Dusk"
+      ],
+      [
+        "personagens/shar_proxy.svg",
+        "Shar"
+      ],
+      [
+        "personagens/shu.svg",
+        "Shu"
+      ],
+      [
+        "personagens/socothbenoth.svg",
+        "Socothbenoth"
+      ],
+      [
+        "personagens/soldado_goliath.svg",
+        "Soldado goliath — representante DRAFT"
+      ],
+      [
+        "personagens/soldado_orc.svg",
+        "Soldado orc — representante DRAFT"
+      ],
+      [
+        "personagens/sylas.svg",
+        "Sylas Malafaia"
+      ],
+      [
+        "personagens/sylvaris.svg",
+        "Sylvaris"
+      ],
+      [
+        "personagens/taverneiro.svg",
+        "Taverneiro/metamorfo — aparência do dono"
+      ],
+      [
+        "personagens/temenos.svg",
+        "Temenos"
+      ],
+      [
+        "personagens/thalion.svg",
+        "Thalion Aetherion"
+      ],
+      [
+        "personagens/tharok.svg",
+        "Tharok"
+      ],
+      [
+        "personagens/tou_um_proxy.svg",
+        "Tou Um"
+      ],
+      [
+        "personagens/trish.svg",
+        "Trish Infernum"
+      ],
+      [
+        "personagens/vaelis.svg",
+        "Vaelis"
+      ],
+      [
+        "personagens/vanimelda.svg",
+        "Vanimelda"
+      ],
+      [
+        "personagens/vergil.svg",
+        "Vergil Infernum"
+      ],
+      [
+        "personagens/vhaerith.svg",
+        "Vhaerith Aetherion"
+      ],
+      [
+        "personagens/willie.svg",
+        "Willie"
+      ],
+      [
+        "personagens/wonka.svg",
+        "Wonka"
+      ],
+      [
+        "personagens/yamishin.svg",
+        "Yamishin Goromitsu"
+      ],
+      [
+        "personagens/zerak.svg",
+        "Zerak"
+      ],
+      [
+        "personagens/zuggtmoy.svg",
+        "Zuggtmoy"
+      ],
+      [
+        "personagens/zynara.svg",
+        "Zynara"
+      ]
+    ],
+    "copy": {
+      "pt": {
+        "title": "Roblox | Marizverso",
+        "description": "Uma adaptação de campanha para um mundo aberto no Roblox",
+        "name": "Nottblox",
+        "intro": "Uma adaptação de campanha para um mundo aberto no Roblox",
+        "coverAlt": "Personagens de Nottblox reunidos junto às Docas de Nottgard",
+        "characters": "Personagens",
+        "places": "Locais",
+        "profile": "Mais do meu trabalho",
+        "language": "EN",
+        "nav": [
+          "Jogos",
+          "Roblox",
+          "Histórias",
+          "HQs",
+          "Modelagens 3D",
+          "Sistemas",
+          "Log",
+          "Minha conta"
+        ],
+        "entries": [
+          [
+            "docas.png",
+            "Docas",
+            "Ponto de partida da aventura.",
+            "Captura do mapa integrado"
+          ],
+          [
+            "domwieck.png",
+            "Domwieck",
+            "A cidade por onde o grupo passa depois das Docas.",
+            "Captura do mapa integrado"
+          ],
+          [
+            "ponte-rodhe.png",
+            "Ponte de Rodhe",
+            "Uma passagem que conecta regiões do mundo.",
+            "Captura do mapa integrado"
+          ],
+          [
+            "dagruve.png",
+            "Dagruve",
+            "Uma região que leva a jornada além da abertura.",
+            "Captura do mapa integrado"
+          ],
+          [
+            "miraval.png",
+            "Rua Miraval",
+            "Piloto visual do comércio de rua.",
+            "Captura do piloto de Miraval"
+          ]
+        ],
+        "modelAlt": "Vista estática do modelo Roblox"
+      },
+      "en": {
+        "title": "Roblox | Marizverso",
+        "description": "A campaign adapted into an open world on Roblox",
+        "name": "Nottblox",
+        "intro": "A campaign adapted into an open world on Roblox",
+        "coverAlt": "Nottblox characters gathered near the Nottgard Docks",
+        "characters": "Characters",
+        "places": "Locations",
+        "profile": "More of my work",
+        "language": "PT",
+        "nav": [
+          "Games",
+          "Roblox",
+          "Stories",
+          "Comics",
+          "3D Models",
+          "Systems",
+          "Log",
+          "My account"
+        ],
+        "entries": [
+          [
+            "docas.png",
+            "Docks",
+            "The adventure's starting point.",
+            "Integrated map capture"
+          ],
+          [
+            "domwieck.png",
+            "Domwieck",
+            "The city the party visits after the Docks.",
+            "Integrated map capture"
+          ],
+          [
+            "ponte-rodhe.png",
+            "Rodhe's Bridge",
+            "A crossing linking different regions of the world.",
+            "Integrated map capture"
+          ],
+          [
+            "dagruve.png",
+            "Dagruve",
+            "A region beyond the opening stretch of the journey.",
+            "Integrated map capture"
+          ],
+          [
+            "miraval.png",
+            "Miraval Street",
+            "A visual pilot for the street market.",
+            "Miraval pilot capture"
+          ]
+        ],
+        "modelAlt": "Static view of the Roblox model"
+      }
+    }
+  },
+  "games": [
+    {
+      "name": "Abyss Megadungeon",
+      "image": "/game-art/nottgard-abyss/cover.png",
+      "url": "https://github.com/marizada86/abyss-megadungeon"
+    },
+    {
+      "name": "Nottcard",
+      "image": "/game-art/nottcard/cover.webp",
+      "url": "https://github.com/marizada86/nottcard"
+    }
+  ],
+  "acervo": [
+    {
+      "name": "Nottgard — Uma Noite Sem Fim",
+      "category": "hqs",
+      "image": "/hqs/nottgard/cover.webp",
+      "href": "/hqs/nottgard/"
+    },
+    {
+      "name": "Lucas e Pampas",
+      "category": "contos",
+      "image": "/pampas-e-lucas-cover.png",
+      "href": "/historias/lucas-e-pampas/"
+    },
+    {
+      "name": "A Vontade do Fogo",
+      "category": "sistemas",
+      "image": null,
+      "href": "/sistemas/a-vontade-do-fogo/"
+    },
+    {
+      "name": "Silmarillion RPG",
+      "category": "impressao",
+      "image": "/modelagens-3d/aelindor/capa.webp",
+      "href": "/modelagens-3d/silmarillion-rpg/"
+    },
+    {
+      "name": "Kayron",
+      "category": "modelos",
+      "image": "/modelagens-3d/kayron/capa.webp",
+      "href": "/modelagens-3d/kayron/"
+    }
+  ],
+  "models": [
+    {
+      "id": "aelindor",
+      "name": "Aelindor",
+      "image": "/modelagens-3d/aelindor/capa.webp",
+      "views": [
+        "/modelagens-3d/aelindor/frente.webp",
+        "/modelagens-3d/aelindor/costas.webp",
+        "/modelagens-3d/aelindor/esquerda.webp",
+        "/modelagens-3d/aelindor/direita.webp"
+      ]
+    },
+    {
+      "id": "diley",
+      "name": "Diley Mão Leve",
+      "image": "/modelagens-3d/diley/capa.webp",
+      "views": [
+        "/modelagens-3d/diley/frente.webp",
+        "/modelagens-3d/diley/costas.webp",
+        "/modelagens-3d/diley/esquerda.webp",
+        "/modelagens-3d/diley/direita.webp"
+      ]
+    },
+    {
+      "id": "din",
+      "name": "Din",
+      "image": "/modelagens-3d/din/capa.webp",
+      "views": [
+        "/modelagens-3d/din/frente.webp",
+        "/modelagens-3d/din/costas.webp",
+        "/modelagens-3d/din/esquerda.webp",
+        "/modelagens-3d/din/direita.webp"
+      ]
+    },
+    {
+      "id": "finrie",
+      "name": "Finrie",
+      "image": "/modelagens-3d/finrie/capa.webp",
+      "views": [
+        "/modelagens-3d/finrie/frente.webp",
+        "/modelagens-3d/finrie/costas.webp",
+        "/modelagens-3d/finrie/esquerda.webp",
+        "/modelagens-3d/finrie/direita.webp"
+      ]
+    },
+    {
+      "id": "kael",
+      "name": "Kael",
+      "image": "/modelagens-3d/kael/capa.webp",
+      "views": [
+        "/modelagens-3d/kael/frente.webp",
+        "/modelagens-3d/kael/costas.webp",
+        "/modelagens-3d/kael/esquerda.webp",
+        "/modelagens-3d/kael/direita.webp"
+      ]
+    },
+    {
+      "id": "khan",
+      "name": "Khan",
+      "image": "/modelagens-3d/khan/capa.webp",
+      "views": [
+        "/modelagens-3d/khan/frente.webp",
+        "/modelagens-3d/khan/costas.webp",
+        "/modelagens-3d/khan/esquerda.webp",
+        "/modelagens-3d/khan/direita.webp"
+      ]
+    },
+    {
+      "id": "max",
+      "name": "Max",
+      "image": "/modelagens-3d/max/capa.webp",
+      "views": [
+        "/modelagens-3d/max/frente.webp",
+        "/modelagens-3d/max/costas.webp",
+        "/modelagens-3d/max/esquerda.webp",
+        "/modelagens-3d/max/direita.webp"
+      ]
+    },
+    {
+      "id": "kayron",
+      "name": "Kayron",
+      "image": "/modelagens-3d/kayron/capa.webp",
+      "views": [
+        "/modelagens-3d/kayron/frente.webp",
+        "/modelagens-3d/kayron/costas.webp",
+        "/modelagens-3d/kayron/esquerda.webp",
+        "/modelagens-3d/kayron/direita.webp"
+      ]
+    }
+  ],
+  "chapters": [
+    {
+      "slug": "prologo",
+      "label": "Arco 01 - Prólogo · prévia incompleta",
+      "title": "Finbulnott — prévia incompleta",
+      "status": "Prévia incompleta · DRAFT"
+    },
+    {
+      "slug": "abertura",
+      "label": "Arco 01 - Abertura",
+      "title": "Uma Noite Sem Fim",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c01",
+      "label": "Arco 01 - Capítulo 1",
+      "title": "Castle Rodhe e missão de Dagruve",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c02",
+      "label": "Arco 01 - Capítulo 2",
+      "title": "Dagruve e Praça da Loucura",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c03",
+      "label": "Arco 01 - Capítulo 3",
+      "title": "Biblioteca Corrompida",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c04",
+      "label": "Arco 01 - Capítulo 4",
+      "title": "Rebeldes, Bella e nobres",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c05",
+      "label": "Arco 01 - Capítulo 5",
+      "title": "Cemitério e Astherion",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c06",
+      "label": "Arco 01 - Capítulo 6",
+      "title": "Concórdia e desfecho de Willie",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c07",
+      "label": "Arco 01 - Capítulo 7",
+      "title": "A verdade sobre Aluris",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c08",
+      "label": "Arco 01 - Capítulo 8",
+      "title": "A estrela pede ajuda",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c09",
+      "label": "Arco 01 - Capítulo 9",
+      "title": "Korrak, Leoric e Espeto de Pau",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c10",
+      "label": "Arco 01 - Capítulo 10",
+      "title": "Vila das Sombras e pousada",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c11",
+      "label": "Arco 01 - Capítulo 11",
+      "title": "A Igreja das Sombras",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c12",
+      "label": "Arco 01 - Capítulo 12",
+      "title": "As raízes e o exército",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c13",
+      "label": "Arco 01 - Capítulo 13",
+      "title": "O exército atravessa",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c14",
+      "label": "Arco 01 - Capítulo 14",
+      "title": "O Véu Vivo",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c15",
+      "label": "Arco 01 - Capítulo 15",
+      "title": "O amuleto e o Terror nas Docas",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c16",
+      "label": "Arco 01 - Capítulo 16",
+      "title": "Dois desejos e uma luz",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c17",
+      "label": "Arco 01 - Capítulo 17",
+      "title": "Uma cidade em disputa",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c18",
+      "label": "Arco 01 - Capítulo 18",
+      "title": "Os caminhos separados",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c19",
+      "label": "Arco 01 - Capítulo 19",
+      "title": "O rio de almas e a jaula",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c20",
+      "label": "Arco 01 - Capítulo 20",
+      "title": "A casca vazia",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c21",
+      "label": "Arco 01 - Capítulo 21",
+      "title": "A peregrinação da estrela",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c22",
+      "label": "Arco 01 - Capítulo 22",
+      "title": "O espelho e o chifre",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c23",
+      "label": "Arco 01 - Capítulo 23",
+      "title": "O paraíso de carne",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c24",
+      "label": "Arco 01 - Capítulo 24",
+      "title": "A cidade os procura",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c25",
+      "label": "Arco 01 - Capítulo 25",
+      "title": "O preço da glória",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c26",
+      "label": "Arco 01 - Capítulo 26",
+      "title": "Os Companions e o Carrasco",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c27",
+      "label": "Arco 01 - Capítulo 27",
+      "title": "As quatro portas",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c28",
+      "label": "Arco 01 - Capítulo 28",
+      "title": "Encontre o foco",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c29",
+      "label": "Arco 01 - Capítulo 29",
+      "title": "A Síntese Abissal",
+      "status": "Prévia DRAFT"
+    },
+    {
+      "slug": "c30",
+      "label": "Arco 01 - Capítulo 30",
+      "title": "Depois da névoa",
+      "status": "Prévia DRAFT"
+    }
+  ],
+  "silmarillionModels": [
+    {
+      "name": "Aelindor",
+      "category": "impressao",
+      "image": "/modelagens-3d/aelindor/capa.webp",
+      "href": "/modelagens-3d/aelindor/"
+    },
+    {
+      "name": "Diley Mão Leve",
+      "category": "impressao",
+      "image": "/modelagens-3d/diley/capa.webp",
+      "href": "/modelagens-3d/diley/"
+    },
+    {
+      "name": "Din",
+      "category": "impressao",
+      "image": "/modelagens-3d/din/capa.webp",
+      "href": "/modelagens-3d/din/"
+    },
+    {
+      "name": "Finrie",
+      "category": "impressao",
+      "image": "/modelagens-3d/finrie/capa.webp",
+      "href": "/modelagens-3d/finrie/"
+    },
+    {
+      "name": "Kael",
+      "category": "impressao",
+      "image": "/modelagens-3d/kael/capa.webp",
+      "href": "/modelagens-3d/kael/"
+    },
+    {
+      "name": "Khan",
+      "category": "impressao",
+      "image": "/modelagens-3d/khan/capa.webp",
+      "href": "/modelagens-3d/khan/"
+    },
+    {
+      "name": "Max",
+      "category": "impressao",
+      "image": "/modelagens-3d/max/capa.webp",
+      "href": "/modelagens-3d/max/"
+    }
+  ]
+}

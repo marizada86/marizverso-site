@@ -1,0 +1,1 @@
+document.addEventListener('click',event=>{const b=event.target.closest('[data-password-toggle]');if(!b)return;const i=b.parentElement.querySelector('input');const show=i.type==='password';i.type=show?'text':'password';b.textContent=document.documentElement.lang==='en'?(show?'Hide':'Show'):(show?'Ocultar':'Mostrar');b.setAttribute('aria-pressed',String(show))});

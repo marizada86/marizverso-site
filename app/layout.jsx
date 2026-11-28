@@ -1,0 +1,1 @@
+export const metadata={title:'Marizverso 2.0 — Local',description:'Candidato local de homologação'};export default function RootLayout({children}){return <html lang="pt-BR"><head><link rel="stylesheet" href="/local.css"/></head><body>{children}</body></html>}

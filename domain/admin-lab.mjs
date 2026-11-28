@@ -1,0 +1,73 @@
+// Local domain prototype only. Every actor comes from the ordinary verified Better Auth session.
+// No HTTP listener, no privilege provisioning, no production-compatible MFA adapter in this lot.
+import { ORIGIN,assertCandidate } from './account-lab.mjs';
+import { randomUUID } from 'node:crypto';
+const scopedRoles=new Set(['staff','playtest_reviewer','ruth_moderator']);
+const transitions={pending:new Set(['approved','rejected']),approved:new Set(['revoked']),rejected:new Set([]),revoked:new Set([])};
+const reasons=new Set(['requirements_met','requirements_not_met','participation_ended','scope_changed']);
+const timestamp=()=>Date.now();
+const fail=()=>({ok:false,message:'Operação indisponível ou fora do escopo.'});
+export function createAdminLab(lab){
+ const db=lab.db;
+ assertCandidate(db);
+ const roles=db.prepare('SELECT role FROM active_role_grants WHERE user_id=?');
+ async function actor(headers,required){
+  const res=await lab.handle(new Request(ORIGIN+'/api/account-auth/get-session',{headers:new Headers(headers)}));
+  if(!res.ok)return null;
+  const body=await res.json();
+  if(!body?.user?.emailVerified||body.user.mfaVerified!==true)return null;
+  const id=body.user.id;
+  return roles.all(id).some(x=>x.role===required)?id:null;
+ }
+ // Recheck current role in the same transaction as changes; never trust a caller's claimed role.
+ function stillAuthorized(id,role){return roles.all(id).some(x=>x.role===role)}
+ function audit(actorId,action,subjectType,subjectId,at){
+  db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actorId,action,subjectType,subjectId,at,randomUUID(),'accepted');
+ }
+ async function reviewQueue(headers){
+  const id=await actor(headers,'playtest_reviewer');
+  if(!id)return fail();
+  return {ok:true,rows:db.prepare('SELECT a.id,u.display_name AS name,a.status,a.updated_at FROM playtest_applications a JOIN site_users u ON u.id=a.user_id ORDER BY a.updated_at,a.id').all()};
+ }
+ async function decide(headers,applicationId,next,reason){
+  const id=await actor(headers,'playtest_reviewer');
+  if(!id||!reasons.has(reason)||typeof applicationId!=='string')return fail();
+  return db.transaction(()=>{
+   if(!stillAuthorized(id,'playtest_reviewer'))return fail();
+   const row=db.prepare('SELECT id,user_id,status FROM playtest_applications WHERE id=?').get(applicationId);
+   if(!row||row.user_id===id||!transitions[row.status]?.has(next))return fail();
+   const now=timestamp();
+   db.prepare('UPDATE playtest_applications SET status=?,decided_by=?,decided_at=?,updated_at=? WHERE id=?').run(next,id,now,now,row.id);
+   db.prepare('INSERT INTO playtest_decisions VALUES (?,?,?,?,?,?,?)').run(randomUUID(),row.id,row.status,next,id,now,reason);
+   audit(id,'playtest.'+next,'application',row.id,now);
+   return {ok:true,status:next};
+  }).immediate();
+ }
+ async function team(headers){
+  const id=await actor(headers,'admin');
+  if(!id)return fail();
+  return {ok:true,rows:db.prepare("SELECT u.id,u.display_name AS name,g.role FROM site_users u LEFT JOIN active_role_grants g ON g.user_id=u.id WHERE u.status='active' AND u.email_verified_at IS NOT NULL ORDER BY u.display_name,g.role").all()};
+ }
+ async function setTeamRole(headers,targetId,role,mode){
+  const id=await actor(headers,'admin');
+  if(!id||id===targetId||!scopedRoles.has(role)||!['grant','revoke'].includes(mode))return fail();
+  return db.transaction(()=>{
+   if(!stillAuthorized(id,'admin'))return fail();
+   const user=db.prepare("SELECT id FROM site_users WHERE id=? AND status='active' AND email_verified_at IS NOT NULL").get(targetId);
+   if(!user)return fail();
+   const existing=db.prepare('SELECT id FROM site_role_grants WHERE user_id=? AND role=? AND revoked_at IS NULL').get(targetId,role);
+   const now=timestamp();
+   if(mode==='grant'&&!existing)db.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run(randomUUID(),targetId,role,id,now);
+   else if(mode==='revoke'&&existing)db.prepare('UPDATE site_role_grants SET revoked_at=? WHERE id=?').run(now,existing.id);
+   else return {ok:true,changed:false};
+   audit(id,'role.'+mode+'.'+role,'account',targetId,now);
+   return {ok:true,changed:true};
+  }).immediate();
+ }
+ async function history(headers){
+  const id=await actor(headers,'admin');
+  if(!id)return fail();
+  return {ok:true,rows:db.prepare('SELECT a.action,a.subject_type,u.display_name AS actor,a.occurred_at,a.result FROM audit_events a LEFT JOIN site_users u ON u.id=a.actor_id ORDER BY a.occurred_at,a.rowid').all()};
+ }
+ return {reviewQueue,decide,team,setTeamRole,history};
+}
