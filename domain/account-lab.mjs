@@ -21,6 +21,9 @@ const oidcMethods=new Map([['GET /.well-known/openid-configuration',true],['GET 
 import {ORIGIN,STAGING,COOKIE_PREFIX,RUTH_ORIGIN,TEST_SMTP} from '../runtime-config.mjs';
 const ruthIdentityResource=ORIGIN+'/api/internal/ruth-identity/v1';
 const ruthScopes=['openid','profile','email'];
+// Wallet mode (B-002): Ruth requests a token whose audience is the wallet resource.
+const ruthWalletResource=ORIGIN+'/api/internal/ruth-wallet/v1';
+const ruthWalletScopes=['openid','profile','email','wallet:read','ruth:purchase'];
 export {ORIGIN};
 const base='/api/account-auth';
 const fixtureEmail=email=>typeof email==='string' && /^[a-z0-9][a-z0-9._+-]*@example\.invalid$/i.test(email);
@@ -99,7 +102,7 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
    plugins:[
      twoFactor({issuer:'Marizverso Local',skipVerificationOnEnable:false,allowPasswordless:false,accountLockout:{enabled:true},schema:{twoFactor:{modelName:'auth_two_factor'}}}),
      jwt({jwks:{keyPairConfig:{alg:'RS256'}},schema:{jwks:{modelName:'local_jwks'}}}),
-     oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');return {}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');if(!resources?.includes(ruthIdentityResource))return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return {identity_revision:revision}}})
+     oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');return {}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');if(!resources?.includes(ruthIdentityResource)&&!resources?.includes(ruthWalletResource))return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return {identity_revision:revision}}})
    ],
    socialProviders:{} // Google official provider configuration deliberately disabled; no credentials or external network.
 
@@ -122,6 +125,7 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
  migrate(db,'0012-initial-qa-admin',`
  CREATE TABLE initial_qa_admin_setup(id INTEGER PRIMARY KEY CHECK(id=1),state TEXT NOT NULL CHECK(state IN ('pending','completed')),started_at INTEGER NOT NULL,completed_at INTEGER,user_id TEXT REFERENCES site_users(id)) STRICT;
  `);
+ migrate(db,'0013-ruth-wallet',readFileSync(join(root,'0008_ruth_wallet.sql'),'utf8'));
  const auth=betterAuth(options);
  // Dedicated first-run QA operator process only; never available from the web entrypoint.
  function beginInitialQaAdminSetup(){
@@ -203,6 +207,58 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
      return {ok:false,status:'review_required'};
    }
  }
+ // B-002: wallet-mode Ruth client, Central-only introspection client and Ruth projector secret.
+ // One-time delivery to an MFA admin; the introspection secret never leaves the Central.
+ const walletAllowed=()=>STAGING||qa===true;
+ async function ruthWalletStatus(headers){
+   if(!walletAllowed())return {ok:false};
+   const actor=await auth.api.getSession({headers:new Headers(headers)});
+   if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false};
+   return {ok:true,state:db.prepare('SELECT state FROM ruth_wallet_provision WHERE id=1').get()?.state??'not_started'};
+ }
+ async function provisionRuthWallet(headers){
+   if(!walletAllowed())return {ok:false,status:'staging_required'};
+   const h=new Headers(headers),actor=await auth.api.getSession({headers:h});
+   if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false,status:'unavailable'};
+   if(db.prepare('SELECT 1 FROM ruth_wallet_provision WHERE id=1').get())return {ok:false,status:'review_existing'};
+   db.prepare("INSERT INTO ruth_wallet_provision(id,actor_id,state,resource,updated_at) VALUES(1,?,'pending',?,?)").run(actor.user.id,ruthWalletResource,Date.now());
+   const step=(sql,...args)=>db.prepare(sql).run(...args,Date.now());
+   try{
+     const resource=await auth.api.adminCreateOAuthResource({headers:h,body:{identifier:ruthWalletResource,name:'Ruth wallet',allowedScopes:ruthWalletScopes,signingAlgorithm:'RS256',accessTokenTtl:900}});
+     if(resource.identifier!==ruthWalletResource)throw Error('Provisioning unavailable');
+     const ruth=await auth.api.adminCreateOAuthClient({headers:h,body:{client_name:'Ruth - carteira',application_type:'web',redirect_uris:[RUTH_ORIGIN+'/api/auth/federation/callback'],scope:ruthWalletScopes.join(' '),grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
+     if(typeof ruth.client_id!=='string'||typeof ruth.client_secret!=='string')throw Error('Provisioning unavailable');
+     step("UPDATE ruth_wallet_provision SET ruth_client_id=?,updated_at=? WHERE id=1",ruth.client_id);
+     if(!(await auth.api.adminLinkClientResource({headers:h,params:{identifier:ruthWalletResource,client_id:ruth.client_id}}))?.linked)throw Error('Provisioning unavailable');
+     // Central-only resource-server credential, used solely to call /oauth2/introspect.
+     const inspector=await auth.api.adminCreateOAuthClient({headers:h,body:{client_name:'Central - introspeccao carteira',application_type:'web',redirect_uris:['https://central-introspection.invalid/unused'],scope:'openid',grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
+     if(typeof inspector.client_id!=='string'||typeof inspector.client_secret!=='string')throw Error('Provisioning unavailable');
+     // Resource-server link: the provider only lets linked clients introspect tokens for this audience.
+     if(!(await auth.api.adminLinkClientResource({headers:h,params:{identifier:ruthWalletResource,client_id:inspector.client_id}}))?.linked)throw Error('Provisioning unavailable');
+     const projector=randomBytes(32).toString('base64url');
+     db.transaction(()=>{
+       db.prepare("UPDATE ruth_wallet_provision SET state='completed',introspection_client_id=?,introspection_secret=?,projector_secret_hash=?,updated_at=? WHERE id=1").run(inspector.client_id,inspector.client_secret,createHash('sha256').update(projector).digest('hex'),Date.now());
+       db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actor.user.id,'ruth.wallet.provision','oauth_client',ruth.client_id,Date.now(),randomUUID(),'accepted');
+     })();
+     return {ok:true,status:'completed',clientId:ruth.client_id,clientSecret:ruth.client_secret,resource:ruthWalletResource,issuer:ORIGIN+base,projectorSecret:projector};
+   }catch{
+     step("UPDATE ruth_wallet_provision SET state='review_required',updated_at=? WHERE id=1");
+     return {ok:false,status:'review_required'};
+   }
+ }
+ // Resolve the Central user id for a Ruth delegated access token, or null. Fresh DB checks supplement the provider.
+ async function ruthWalletDelegated(token,scope){
+   const p=db.prepare("SELECT ruth_client_id,introspection_client_id,introspection_secret FROM ruth_wallet_provision WHERE id=1 AND state='completed'").get();
+   if(!p?.introspection_secret||typeof token!=='string'||!token||token.length>8192)return null;
+   const response=await auth.handler(new Request(ORIGIN+base+'/oauth2/introspect',{method:'POST',headers:{authorization:'Basic '+Buffer.from(p.introspection_client_id+':'+p.introspection_secret).toString('base64'),'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token,token_type_hint:'access_token'})}));
+   if(!response.ok)return null;
+   const proof=await response.json();
+   const audience=typeof proof.aud==='string'?[proof.aud]:proof.aud;
+   if(proof.active!==true||proof.iss!==ORIGIN+base||proof.client_id!==p.ruth_client_id||!Array.isArray(audience)||!audience.includes(ruthWalletResource)||typeof proof.scope!=='string'||!proof.scope.split(' ').includes(scope)||typeof proof.sub!=='string'||!Number.isSafeInteger(proof.identity_revision)||typeof proof.exp!=='number'||proof.exp*1000<=Date.now())return null;
+   if(!db.prepare('SELECT 1 FROM oauthClient WHERE clientId=? AND COALESCE(disabled,0)=0').get(p.ruth_client_id))return null;
+   if(!verifiedIdentity(proof.sub)||identityRevision(proof.sub)!==proof.identity_revision)return null;
+   return proof.sub;
+ }
  function protocolInfo(raw){
   if(typeof raw!=='string'||raw.length>4096)return null;
   const q=new URLSearchParams(raw);
@@ -271,5 +327,5 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
   return result;
  }
- return {handle,inbox,db,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
+ return {handle,inbox,db,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
 }

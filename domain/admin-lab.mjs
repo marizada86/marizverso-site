@@ -69,5 +69,25 @@ export function createAdminLab(lab){
   if(!id)return fail();
   return {ok:true,rows:db.prepare('SELECT a.action,a.subject_type,u.display_name AS actor,a.occurred_at,a.result FROM audit_events a LEFT JOIN site_users u ON u.id=a.actor_id ORDER BY a.occurred_at,a.rowid').all()};
  }
- return {reviewQueue,decide,team,setTeamRole,history};
+ // D2: no payment provider in 2.0. Credits enter only through an MFA admin, audited and idempotent per request.
+ async function grantCredits(headers,email,amount,requestRef,note){
+  const id=await actor(headers,'admin');
+  const target=typeof email==='string'?email.trim().toLowerCase():'';
+  if(!id||!target||target.length>254||!Number.isSafeInteger(amount)||amount<1||amount>1000||typeof requestRef!=='string'||!/^[0-9a-f-]{36}$/.test(requestRef))return fail();
+  if(note!==undefined&&(typeof note!=='string'||note.length>200))return fail();
+  return db.transaction(()=>{
+   if(!stillAuthorized(id,'admin'))return fail();
+   const prior=db.prepare('SELECT l.user_id,l.delta FROM admin_credit_requests r JOIN wallet_ledger l ON l.id=r.ledger_id WHERE r.actor_id=? AND r.request_ref=?').get(id,requestRef);
+   if(prior)return {ok:true,changed:false};
+   const user=db.prepare("SELECT id FROM site_users WHERE email_normalized=? AND status='active' AND email_verified_at IS NOT NULL").get(target);
+   if(!user)return {ok:false,message:'Conta confirmada não encontrada.'};
+   const now=timestamp(),ledger=randomUUID();
+   db.prepare('INSERT INTO wallet_accounts VALUES (?,?) ON CONFLICT DO NOTHING').run(user.id,now);
+   db.prepare("INSERT INTO wallet_ledger VALUES (?,?,?,'adjustment',?,?,?,NULL,NULL)").run(ledger,user.id,amount,'admin-credit:'+ledger,id,now);
+   db.prepare('INSERT INTO admin_credit_requests VALUES (?,?,?)').run(id,requestRef,ledger);
+   audit(id,'wallet.admin.credit','wallet_ledger',ledger,now);
+   return {ok:true,changed:true,amount};
+  }).immediate();
+ }
+ return {reviewQueue,decide,team,setTeamRole,history,grantCredits};
 }

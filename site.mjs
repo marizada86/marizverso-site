@@ -9,14 +9,15 @@ import {createSitePlaytestView} from './domain/site-playtest-view.mjs';
 import {createRankLab} from './domain/rank-lab.mjs';
 import {createAdminLab} from './domain/admin-lab.mjs';
 import {createSessionLab} from './domain/session-lab.mjs';
+import {createRuthWalletLab,RUTH_WALLET_PATH} from './domain/ruth-wallet-lab.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 let init;
 async function setup(){
- const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),{account:wallet}=createWalletLab(lab),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),rank=createRankLab(lab),site=createSitePlaytestView(domain);
- return {lab,ruth,wallet,domain,site,rank,staff,session};
+ const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),{account:wallet}=createWalletLab(lab),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab),rank=createRankLab(lab),site=createSitePlaytestView(domain);
+ return {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet};
 }
 const form=(action,fields,button)=>'<form method="post" action="'+action+'">'+fields+'<button>'+button+'</button></form>';
 const input=(name,label,type='text',extra='')=>'<label>'+label+'<input name="'+name+'" type="'+type+'" '+extra+' required></label>';
@@ -30,7 +31,9 @@ export async function handle(req,{viewOnly=false}={}){
  if(req.method==='GET'&&['/local.css','/local.js','/marizete-oficial.png','/marizverso-symbol.png'].includes(path)){
   return new Response(readFileSync(new URL('./public'+path,import.meta.url)),{headers:{'content-type':path.endsWith('.css')?'text/css; charset=utf-8':path.endsWith('.js')?'text/javascript; charset=utf-8':'image/png','cache-control':'no-store'}})
  }
- const {lab,ruth,wallet,domain,site,rank,staff,session}=await (init??=setup());
+ const {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet}=await (init??=setup());
+ // Server-to-server Ruth wallet API: bearer/projector credentials only, never cookies or forms.
+ if(url.pathname.startsWith(RUTH_WALLET_PATH+'/'))return ruthWallet.handle(req,{delegated:lab.ruthWalletDelegated});
  if(path.startsWith('/api/account-auth/')&&req.method==='GET')return lab.handle(req);
  if(req.method==='POST'&&['/api/account-auth/oauth2/token','/api/account-auth/oauth2/introspect','/api/account-auth/oauth2/revoke','/api/account-auth/oauth2/consent'].includes(path))return lab.handle(req);
  const headers=new Headers(req.headers);
@@ -87,7 +90,6 @@ export async function handle(req,{viewOnly=false}={}){
   }
   else if(path==='/actions/signout'){out=await authCall('/sign-out',{});if(out.ok)return go('/conta',out);}
   else if(path==='/actions/profile'){out=await authCall('/update-user',{name:data.name});if(out.ok)return go('/conta',out);}
-  else if(path==='/actions/support'){const v=await wallet.startSupport(headers,Number(data.amount),randomUUID());if(v.ok)return go('/carteira');}
   else if(path==='/actions/acquire'){const v=await wallet.acquire(headers,data.product,randomUUID(),data.campaignName);if(v.ok)return go('/carteira');}
   else if(path==='/actions/ruth-identity-provision'||path==='/actions/ruth-identity-rotate'){
    if(!STAGING||!me||data.confirm!=='yes')return render('Identidade Ruth','<p>Operação indisponível.</p>',403);
@@ -95,6 +97,18 @@ export async function handle(req,{viewOnly=false}={}){
    if(!result.ok)return render('Identidade Ruth','<p>Operação não concluída. Consulte o estado e não repita sem revisão.</p>',400);
    // One-time response to the authorized operator, never in a page/RSC payload or server log.
    return new Response(JSON.stringify({client_id:result.clientId,client_secret:result.clientSecret,identity_resource:result.resource},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="ruth-qa-client.json"','cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
+  else if(path==='/actions/ruth-wallet-provision'){
+   if(!me||data.confirm!=='yes')return render('Carteira Ruth','<p>Operação indisponível.</p>',403);
+   const result=await lab.provisionRuthWallet(headers);
+   if(!result.ok)return render('Carteira Ruth','<p>Operação não concluída. Consulte o estado e não repita sem revisão.</p>',400);
+   // One-time response to the authorized operator, never in a page/RSC payload or server log.
+   return new Response(JSON.stringify({client_id:result.clientId,client_secret:result.clientSecret,issuer:result.issuer,wallet_resource:result.resource,projector_secret:result.projectorSecret},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="ruth-wallet-client.json"','cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
+  else if(path==='/actions/admin-credit'){
+   const v=await staff.grantCredits(headers,data.email,Number(data.amount),data.request,data.note||undefined);
+   if(v.ok)return go('/conta/carteira-admin?ok=1');
+   return render(L('Crédito de Marizetes','Marizete credit'),'<p>'+e(v.message??L('Operação indisponível.','Unavailable.'))+'</p><a href="/conta/carteira-admin">'+L('Voltar','Back')+'</a>',400);
   }
   else if(path==='/actions/staff-decision'){const v=await staff.decide(headers,data.application,data.decision,data.reason);if(v.ok)return go('/conta/playtest-revisao');}
   else if(path==='/actions/apply'){const v=await site.request(headers,data.accept==='yes');if(v.accepted)return go('/conta');}
@@ -113,6 +127,18 @@ export async function handle(req,{viewOnly=false}={}){
   const state={not_started:L('Não provisionado','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionado','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
   const button=s.state==='not_started'?form('/actions/ruth-identity-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo o provisionamento único do cliente Ruth de homologação.','I confirm the one-time Ruth staging client provisioning.')+'</label>',L('Provisionar cliente','Provision client')):s.state==='completed'?form('/actions/ruth-identity-rotate','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo invalidar o segredo anterior e salvar o novo em local seguro.','I confirm invalidating the old secret and storing the replacement securely.')+'</label>',L('Rotacionar segredo','Rotate secret')):'';
   return render(L('Identidade Ruth','Ruth identity'),'<section class="auth-card"><h2>'+L('Cliente de homologação','Staging client')+'</h2><p>'+e(state)+'</p><p>openid · profile · email</p><p>'+L('O segredo é entregue uma única vez. Guarde-o no armazenamento seguro do ambiente de homologação; não compartilhe o arquivo.','The secret is delivered once. Store it in the staging secret store; do not share the file.')+'</p>'+button+'<a href="/conta">'+L('Voltar à conta','Back to account')+'</a></section>');
+ }
+ if(path==='/conta/ruth-carteira'){
+  const s=await lab.ruthWalletStatus(headers);
+  if(!s.ok)return render(L('Carteira Ruth','Ruth wallet'),'<p>'+L('Área reservada à administração de homologação.','Reserved for authorized staging administration.')+'</p>',403);
+  const state={not_started:L('Não provisionada','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionada','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
+  const button=s.state==='not_started'?form('/actions/ruth-wallet-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo o provisionamento único da carteira do Ruth.','I confirm the one-time Ruth wallet provisioning.')+'</label>',L('Provisionar carteira','Provision wallet')):'';
+  return render(L('Carteira Ruth','Ruth wallet'),'<section class="auth-card"><h2>'+L('Cliente Ruth com carteira','Ruth wallet client')+'</h2><p>'+e(state)+'</p><p>openid · profile · email · wallet:read · ruth:purchase</p><p>'+L('Cliente, segredo e segredo do projetor são entregues uma única vez. Guarde-os no armazenamento seguro da homologação; não compartilhe o arquivo.','Client, secret and projector secret are delivered once. Store them in the staging secret store; do not share the file.')+'</p>'+button+'</section>');
+ }
+ if(path==='/conta/carteira-admin'){
+  const team=await staff.team(headers);
+  if(!team.ok)return render(L('Crédito de Marizetes','Marizete credit'),'<p>'+L('Área reservada à administração.','Reserved for administration.')+'</p>',403);
+  return render(L('Crédito de Marizetes','Marizete credit'),'<section class="auth-card">'+(url.searchParams.get('ok')?'<p>'+L('Crédito registrado.','Credit recorded.')+'</p>':'')+form('/actions/admin-credit',hidden('request',randomUUID())+input('email',L('E-mail da conta','Account e-mail'),'email')+input('amount',L('Marizetes (1 a 1000)','Marizetes (1 to 1000)'),'number','min="1" max="1000"')+'<label>'+L('Motivo (opcional)','Reason (optional)')+'<input name="note" maxlength="200"></label>',L('Creditar','Credit'))+'<p>'+L('Cada crédito fica registrado no histórico da conta e na auditoria.','Each credit is recorded in the account history and audit log.')+'</p></section>');
  }
  if(path==='/conta/mfa-desafio')return render(L('Verificação em duas etapas','Two-step verification'),'<section class="auth-card">'+form('/actions/mfa-verify',input('code',L('Código do autenticador','Authenticator code'),'text','inputmode="numeric" autocomplete="one-time-code" maxlength="6"'),L('Confirmar','Verify'))+'<h3>'+L('Código de recuperação','Backup code')+'</h3>'+form('/actions/mfa-backup',input('code',L('Código de recuperação','Backup code')),L('Confirmar','Verify'))+'</section>');
  if(path==='/conta/seguranca-mfa')return render(L('Verificação em duas etapas','Two-step verification'),me?me.twoFactorEnabled?'<p>'+L('MFA habilitado.','MFA enabled.')+'</p>':'<section class="auth-card">'+form('/actions/mfa-enable',input('password',L('Senha atual','Current password'),'password'),L('Configurar MFA','Set up MFA'))+'</section>':requireAccount());
@@ -156,7 +182,7 @@ export async function handle(req,{viewOnly=false}={}){
   const rankPref='<section><h2>'+L('Participação no placar público','Public leaderboard preference')+'</h2>'+form('/actions/alias',input('alias',L('Pseudônimo','Alias'))+'<label><input type="checkbox" name="consent" value="yes"> '+L('Aceito aparecer no ranking público','I agree to appear publicly')+'</label>',L('Salvar preferência','Save preference'))+'</section>';
   const pt='<section><h2>Playtest</h2><p>'+L('Estado','Status')+': <strong>'+e(statusLabels[program?.state]??program?.state)+'</strong></p>'+(program?.canRequest?form('/actions/apply','<label><input type="checkbox" name="accept" value="yes" required>'+L('Aceito as regras do programa.','I accept the program rules.')+'</label>',L('Solicitar participação','Apply')):'')+(program?.state==='approved'?'<a href="'+loc('/playtest')+'">'+L('Acessar área Playtest','Open Playtest area')+'</a>':'')+'</section>';
   const ruthAdmin=await lab.ruthProvisionStatus(headers);
-  const ruthAdminLink=ruthAdmin.ok?'<section><h2>'+L('Identidade Ruth','Ruth identity')+'</h2><a href="'+loc('/conta/ruth-identidade')+'">'+L('Provisionamento de homologação','Staging provisioning')+'</a></section>':'';
+  const ruthAdminLink=ruthAdmin.ok?'<section><h2>'+L('Identidade Ruth','Ruth identity')+'</h2><a href="'+loc('/conta/ruth-identidade')+'">'+L('Provisionamento de homologação','Staging provisioning')+'</a> · <a href="'+loc('/conta/ruth-carteira')+'">'+L('Carteira do Ruth','Ruth wallet')+'</a> · <a href="'+loc('/conta/carteira-admin')+'">'+L('Creditar Marizetes','Credit Marizetes')+'</a></section>':'';
   return render(L('Minha Conta','My Account'),'<div class="account-dashboard">'+profile+walletInfo+rights+security+pt+rankPref+ruthAdminLink+(review?.ok?'<section><h2>'+L('Equipe de revisão','Review team')+'</h2><a href="'+loc('/conta/playtest-revisao')+'">'+L('Revisar solicitações','Review applications')+'</a></section>':'')+'</div>');
  }
  if(path==='/caixa-local'&&STAGING)return render(L('Caixa de teste','Test mailbox'),'<p>'+L('Entrega de teste reservada ao operador autorizado; não há caixa pública em homologação.','Test delivery is reserved for the authorized operator; no public staging mailbox.')+'</p>',403);
@@ -165,7 +191,7 @@ export async function handle(req,{viewOnly=false}={}){
  const publicPage=content(path,lang,url.searchParams);if(publicPage)return render(publicPage.title,publicPage.body);
  if(path==='/acervo')return render(lang==='en'?'Collection':'Acervo','<section><h2>Histórias, HQs e modelagens</h2><p>Conteúdo completo no próximo lote.</p></section>');
  if(path==='/roblox')return render('Roblox','<section><h2>Nottblox</h2><p>Portfólio completo no próximo lote.</p></section>');
- if(path==='/apoiar')return render(L('Apoiar','Support'),me?'<section><h2>R$ 1 = 1 Marizete</h2><p>'+L('Pedido fictício, sem pagamento.','Fictional order, no payment.')+'</p>'+form('/actions/support',input('amount',L('Valor inteiro em reais','Whole amount in BRL'),'number','min="1" max="1000"'),L('Criar pedido fictício','Create test order'))+'</section>':requireAccount());
+ if(path==='/apoiar')return render(L('Apoiar','Support'),'<section><h2>'+L('Em breve','Coming soon')+'</h2><p>'+L('Em breve você poderá apoiar o Marizverso e receber Marizetes.','Soon you will be able to support Marizverso and receive Marizetes.')+'</p></section>');
  if(path==='/carteira'){
   if(!me)return render(L('Carteira','Wallet'),requireAccount());
   const catalog=await wallet.catalog(headers);
