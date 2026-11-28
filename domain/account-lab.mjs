@@ -19,6 +19,7 @@ const oidcScopes=['openid','profile','email','wallet:read','ruth:purchase'];
 const oidcMethods=new Map([['GET /.well-known/openid-configuration',true],['GET /.well-known/oauth-authorization-server',true],['GET /jwks',true],['GET /oauth2/authorize',true],['POST /oauth2/consent',true],['POST /oauth2/token',true],['GET /oauth2/userinfo',true],['POST /oauth2/introspect',true],['POST /oauth2/revoke',true]]);
 
 import {ORIGIN,STAGING,COOKIE_PREFIX,RUTH_ORIGIN,TEST_SMTP} from '../runtime-config.mjs';
+import {stagingIntegrations} from './qa-integrations.mjs';
 const ruthIdentityResource=ORIGIN+'/api/internal/ruth-identity/v1';
 const ruthScopes=['openid','profile','email'];
 // Wallet mode (B-002): Ruth requests a token whose audience is the wallet resource.
@@ -34,7 +35,7 @@ const reply=(body,status=200,headers={})=>new Response(JSON.stringify(body),{sta
 const allowed=new Map([
  ['POST /sign-up/email','signup'],['POST /sign-in/email','signin'],['POST /send-verification-email','resend'],
  ['GET /verify-email','verify'],['POST /request-password-reset','recovery'],['POST /reset-password','reset'],
- ['POST /two-factor/enable','mfa-enable'],['POST /two-factor/verify-totp','mfa-verify'],['POST /two-factor/verify-backup-code','mfa-verify'],['GET /get-session','session'],['POST /update-user','profile'],['POST /sign-out','logout']
+ ['POST /sign-in/social','social'],['GET /callback/google','social-callback'],['POST /two-factor/enable','mfa-enable'],['POST /two-factor/verify-totp','mfa-verify'],['POST /two-factor/verify-backup-code','mfa-verify'],['GET /get-session','session'],['POST /update-user','profile'],['POST /sign-out','logout']
 ]);
 export const LOCAL_DB=join(root,'..','data','local-candidate.sqlite');
 export const STAGING_DB=join(root,'..','data','staging-account-candidate.sqlite');
@@ -52,7 +53,12 @@ function migrate(db,id,sql){
   db.exec(sql);db.prepare('INSERT INTO local_migrations VALUES (?,?,?)').run(id,sha,Date.now());
  }).immediate();
 }
-export async function createAccountLab({qa=false,bootstrap=false}={}){
+export async function createAccountLab({qa=false,bootstrap=false,integrations}={}){
+ if(integrations&&qa!==true)throw Error('Integration fixtures are QA-only');
+ // B-003: staging reads operator files; QA fixtures may inject parsed config and a capturing transport.
+ const integ=qa===true?{realMail:null,google:null,transport:null,...integrations}:STAGING&&qa===false?{...stagingIntegrations(),transport:null}:{realMail:null,google:null,transport:null};
+ const realRecipient=email=>typeof email==='string'&&!!integ.realMail?.recipients.includes(email.trim().toLowerCase());
+ const allowedEmail=email=>fixtureEmail(email)||realRecipient(email);
  if(bootstrap&&(!STAGING||qa!==false))throw Error('Initial QA setup requires dedicated staging process');
  if(STAGING&&qa!==false)throw Error('QA fixture privileges unavailable in staging');
  const name=STAGING?STAGING_DB:qa==='framework'?FRAMEWORK_QA_DB:qa==='web'?WEB_QA_DB:qa===true?QA_DB:LOCAL_DB;
@@ -63,9 +69,18 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
  // This local sink is the only mail delivery; no SMTP, no raw token output.
  const inbox=[];
  const smtp=TEST_SMTP?require('nodemailer').createTransport({host:'qa-mail',port:1025,secure:false,connectionTimeout:5000,greetingTimeout:5000,socketTimeout:10000,logger:false,debug:false}):null;
+ const realTransport=integ.realMail?(integ.transport??require('nodemailer').createTransport({host:'smtp.resend.com',port:465,secure:true,auth:{user:'resend',pass:integ.realMail.key},connectionTimeout:8000,greetingTimeout:8000,socketTimeout:15000,logger:false,debug:false})):null;
  const send=async(kind,user,url)=>{
-   if(!fixtureEmail(user.email))throw Error('Fixture address required');
+   if(!allowedEmail(user.email))throw Error('Fixture address required');
    if(url && new URL(url).origin!==ORIGIN)throw Error('Fixture URL required');
+   if(realRecipient(user.email)){
+     // Allowlisted operator address in QA: real delivery through Resend.
+     const subject={verification:'Marizverso — confirme seu e-mail',reset:'Marizverso — redefinição de senha','existing-account-notice':'Marizverso — você já tem uma conta'}[kind];
+     if(!subject)throw Error('Delivery unavailable');
+     const body={verification:'Para confirmar seu e-mail na conta Marizverso, abra o link abaixo (válido por 20 minutos):',reset:'Para escolher uma nova senha da conta Marizverso, abra o link abaixo (válido por 20 minutos):','existing-account-notice':'Alguém tentou criar uma conta Marizverso com este e-mail, mas ele já está cadastrado. Se foi você, entre ou recupere a senha.'}[kind];
+     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+'\n\nSe você não pediu isso, ignore esta mensagem.\n\nAmbiente de homologação (dev.marizverso.com).'});
+     return;
+   }
    if(smtp){
      const subject={verification:'Marizverso QA - confirmação',reset:'Marizverso QA - recuperação','existing-account-notice':'Marizverso QA - conta existente'}[kind];
      if(!subject)throw Error('Test delivery unavailable');
@@ -92,7 +107,7 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
    session:{modelName:'auth_sessions',cookieCache:{enabled:false},expiresIn:7*86400},
    verification:{modelName:'auth_verifications',storeIdentifier:'hashed'},
    advanced:{cookiePrefix:COOKIE_PREFIX,useSecureCookies:STAGING},
-   rateLimit:{enabled:true,storage:'memory',window:60,max:300,customRules:{'/sign-in/email':{window:60,max:20}}},
+   rateLimit:{enabled:true,storage:'memory',window:60,max:300,customRules:{'/sign-in/email':{window:60,max:20},'/sign-in/social':{window:60,max:20}}},
    emailAndPassword:{enabled:true,requireEmailVerification:true,autoSignIn:false,minPasswordLength:8,maxPasswordLength:128,
      revokeSessionsOnPasswordReset:true,resetPasswordTokenExpiresIn:1200,
      onExistingUserSignUp:async({user})=>{if(user.emailVerified)send('existing-account-notice',user);},
@@ -104,7 +119,16 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
      jwt({jwks:{keyPairConfig:{alg:'RS256'}},schema:{jwks:{modelName:'local_jwks'}}}),
      oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');return {}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');if(!resources?.includes(ruthIdentityResource)&&!resources?.includes(ruthWalletResource))return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return {identity_revision:revision}}})
    ],
-   socialProviders:{} // Google official provider configuration deliberately disabled; no credentials or external network.
+   // B-003: Google only when the staging operator file exists; QA allowlist enforced in databaseHooks.
+   socialProviders:integ.google?{google:{clientId:integ.google.clientId,clientSecret:integ.google.clientSecret,prompt:'select_account',disableImplicitSignUp:false}}:{},
+   databaseHooks:{
+     user:{create:{before:async user=>allowedEmail(user.email)?{data:user}:false}},
+     session:{create:{before:async(session,ctx)=>{
+       // The two-factor plugin does not challenge social callbacks: accounts with MFA (staff) must use password + TOTP.
+       if(ctx?.path?.startsWith('/callback/')&&db.prepare('SELECT 1 FROM auth_users WHERE id=? AND twoFactorEnabled=1').get(session.userId))return false;
+       return {data:session};
+     }}}
+   }
 
  };
  const migration=await getMigrations(options);await migration.runMigrations();
@@ -295,7 +319,12 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
   if(request.method==='POST'){
    if(request.headers.get('origin')!==ORIGIN)return reply({ok:false},400);
    let input;try{input=await request.clone().json()}catch{return reply({ok:false,message:'Confira os campos.'},400)}
-   if(['signup','signin','resend','recovery'].includes(action)&&!fixtureEmail(input.email))return reply({ok:false,message:'Use uma conta fictícia example.invalid.'},400);
+   if(['signup','signin','resend','recovery'].includes(action)&&!allowedEmail(input.email))return reply({ok:false,message:'Use uma conta fictícia example.invalid.'},400);
+   if(action==='social'){
+     if(!integ.google||input.provider!=='google'||input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
+     const locale=input.locale==='en'?'/en':'';
+     request=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({provider:'google',callbackURL:ORIGIN+locale+'/conta',errorCallbackURL:ORIGIN+locale+'/conta?err=google',newUserCallbackURL:ORIGIN+locale+'/conta?welcome=google',disableRedirect:true})});
+   }
    if(action==='signup'&&input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
    if(action==='mfa-enable'){const existing=await auth.api.getSession({headers:request.headers});if(!existing?.user?.emailVerified||!verifiedIdentity(existing.user.id)||existing.user.twoFactorEnabled)return reply({ok:false},400);}
    if(action==='mfa-verify'&&input.trustDevice===true)return reply({ok:false},400);
@@ -327,5 +356,5 @@ export async function createAccountLab({qa=false,bootstrap=false}={}){
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
   return result;
  }
- return {handle,inbox,db,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
+ return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
 }

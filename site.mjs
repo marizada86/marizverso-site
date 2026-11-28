@@ -58,7 +58,7 @@ export async function handle(req,{viewOnly=false}={}){
   if(tab){
    if(path==='/actions/recover'&&me)data.email=me.email;
    data.email=typeof data.email==='string'?data.email.trim().toLowerCase():'';
-   if(!/^[a-z0-9][a-z0-9._+-]*@example\.invalid$/i.test(data.email))return authError('fixture-email');
+   if(!lab.allowedEmail(data.email))return authError('fixture-email');
    if(['register','login'].includes(tab)&&(typeof data.password!=='string'||data.password.length<8||data.password.length>128))return authError('password-length');
    if(tab==='register'&&data.accept!=='yes')return authError('privacy');
   }
@@ -67,6 +67,15 @@ export async function handle(req,{viewOnly=false}={}){
   else if(path==='/actions/resend'){out=await authCall('/send-verification-email',{email:data.email});if(out.ok)return go('/conta?sent=1',out);}
   else if(path==='/actions/reset'){out=await authCall('/reset-password',{token:data.token,newPassword:data.password});if(out.ok)return go('/conta?reset=1',out);}
   else if(path==='/actions/signin'){out=await authCall('/sign-in/email',{email:data.email,password:data.password});if(out.ok){const state=await out.clone().json();return go(state.twoFactorRequired?'/conta/mfa-desafio':'/conta',out);}}
+  else if(path==='/actions/google'){
+   // B-003: Google sign-in (staging QA allowlist). Privacy acceptance first; only the official Google authorize URL is followed.
+   if(!lab.googleEnabled)return redirect('/conta?tab=login&err=google'+(lang==='en'?'&lang=en':''));
+   if(data.accept!=='yes')return redirect('/conta?tab='+(data.tab==='register'?'register':'login')+'&err=privacy'+(lang==='en'?'&lang=en':''));
+   out=await authCall('/sign-in/social',{provider:'google',acceptPrivacy:true,locale:lang});
+   const next=out.ok?(await out.clone().json().catch(()=>null))?.url:null;
+   if(typeof next==='string'&&next.startsWith('https://accounts.google.com/'))return redirect(next,out);
+   return redirect('/conta?tab=login&err=google'+(lang==='en'?'&lang=en':''));
+  }
   else if(path==='/actions/oidc-signin'){
    if(!lab.protocolInfo(data.oauth_query))return render('Identidade Marizverso','<p>Solicitação indisponível. Inicie novamente no aplicativo.</p>',400);
    out=await authCall('/sign-in/email',{email:typeof data.email==='string'?data.email.trim().toLowerCase():'',password:data.password,oauth_query:data.oauth_query});
@@ -163,15 +172,17 @@ export async function handle(req,{viewOnly=false}={}){
     'fixture-email':L('Use um e-mail de teste terminado em @example.invalid, como teste@example.invalid. Não use sua conta real.','Use a test address ending in @example.invalid, such as test@example.invalid. Do not use a real account.'),
     'password-length':L('A senha precisa ter de 8 a 128 caracteres.','Password must be 8 to 128 characters.'),
     'privacy':L('Marque o aceite do aviso de privacidade para continuar.','Accept the privacy notice to continue.'),
+    'google':L('Não foi possível entrar com o Google. Contas com verificação em duas etapas (equipe) entram com e-mail e senha; nesta homologação, só endereços liberados podem usar o Google.','Could not sign in with Google. Accounts with two-step verification (team) sign in with email and password; in this staging only allowlisted addresses can use Google.'),
     'continue':L('Não foi possível continuar. Confira o e-mail e a senha ou confirme seu cadastro na caixa local. Você pode reenviar a confirmação ou recuperar a senha.','Could not continue. Check your email and password or verify your account in the local mailbox. You can resend verification or reset your password.')
    };
    const key=url.searchParams.get('err');const error=Object.hasOwn(errorMessages,key)?errorMessages[key]:null;
    const help='<p class="muted">'+L('Este teste não usa seu e-mail real. Cadastre uma conta como teste@example.invalid, com uma senha fictícia de pelo menos 8 caracteres. Depois, abra a caixa local, confirme e entre.','This test does not use your real email. Register a test@example.invalid account with a fictional password of at least 8 characters. Then open the local mailbox, verify and sign in.')+'</p>';
    let content='';
+   const google=lab.googleEnabled&&(tab==='login'||tab==='register')?form('/actions/google','<input type="hidden" name="tab" value="'+(tab==='register'?'register':'login')+'"><label class="check"><input type="checkbox" name="accept" value="yes" required>'+L('Li e aceito o aviso de privacidade.','I accept the privacy notice.')+'</label>',L('Continuar com Google','Continue with Google')):'';
    if(tab==='register')content=form('/actions/signup',input('name',L('Nome','Name'))+email+password(L('Senha (mínimo 8 caracteres)','Password (at least 8 characters)'))+'<label class="check"><input type="checkbox" name="accept" value="yes" required>'+L('Li e aceito o aviso de privacidade do laboratório.','I accept the lab privacy notice.')+'</label>',L('Criar conta','Create account'));
    else if(tab==='recover'||tab==='resend')content=form(tab==='recover'?'/actions/recover':'/actions/resend',email,L('Enviar instruções','Send instructions'));
    else content=form('/actions/signin',email+password(L('Senha','Password')),L('Entrar','Sign in'))+'<p><a href="/conta?tab=recover'+ts+'">'+L('Esqueci minha senha','Forgot password')+'</a> · <a href="/conta?tab=resend'+ts+'">'+L('Reenviar confirmação','Resend verification')+'</a></p>';
-   return render(L('Minha Conta','My Account'),'<section class="auth-card">'+tabs+(notice?'<p role="status">'+notice+'</p>':'')+(error?'<p class="auth-error" role="alert">'+error+'</p>':'')+help+content+'<a href="/caixa-local">'+L('Caixa de e-mail fictícia','Local test mailbox')+'</a></section>');
+   return render(L('Minha Conta','My Account'),'<section class="auth-card">'+tabs+(notice?'<p role="status">'+notice+'</p>':'')+(error?'<p class="auth-error" role="alert">'+error+'</p>':'')+help+content+google+'<a href="/caixa-local">'+L('Caixa de e-mail fictícia','Local test mailbox')+'</a></section>');
   }
   const en=lang==='en',L=(pt,eng)=>en?eng:pt,loc=p=>(en?'/en':'')+p;
   const statusLabels={not_applied:L('Não solicitado','Not requested'),pending:L('Em análise','Pending review'),approved:L('Aprovado','Approved'),rejected:L('Recusado','Declined'),revoked:L('Revogado','Revoked')};
