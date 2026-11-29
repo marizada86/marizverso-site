@@ -1,5 +1,6 @@
 import {content} from './public-content.mjs';
 import {page} from './layout.mjs';
+import {privacyPage} from './privacy-page.mjs';
 import {createAccountLab,ORIGIN} from './domain/account-lab.mjs';
 import {DEPLOYED,LAB_NOTICE} from './runtime-config.mjs';
 import {createWalletLab} from './domain/wallet-lab.mjs';
@@ -202,8 +203,8 @@ export async function handle(req,{viewOnly=false}={}){
    const key=url.searchParams.get('err');const error=Object.hasOwn(errorMessages,key)?errorMessages[key]:null;
    const help='<p class="muted">'+L('Este teste não usa seu e-mail real. Cadastre uma conta como teste@example.invalid, com uma senha fictícia de pelo menos 8 caracteres. Depois, abra a caixa local, confirme e entre.','This test does not use your real email. Register a test@example.invalid account with a fictional password of at least 8 characters. Then open the local mailbox, verify and sign in.')+'</p>';
    let content='';
-   const google=lab.googleEnabled&&(tab==='login'||tab==='register')?form('/actions/google','<input type="hidden" name="tab" value="'+(tab==='register'?'register':'login')+'"><label class="check"><input type="checkbox" name="accept" value="yes" required>'+L('Li e aceito o aviso de privacidade.','I accept the privacy notice.')+'</label>',L('Continuar com Google','Continue with Google'),'google'):'';
-   if(tab==='register')content=form('/actions/signup',input('name',L('Nome','Name'))+email+password(L('Senha (mínimo 8 caracteres)','Password (at least 8 characters)'))+'<label class="check"><input type="checkbox" name="accept" value="yes" required>'+L('Li e aceito o aviso de privacidade do laboratório.','I accept the lab privacy notice.')+'</label>',L('Criar conta','Create account'));
+   const google=lab.googleEnabled&&(tab==='login'||tab==='register')?form('/actions/google','<input type="hidden" name="tab" value="'+(tab==='register'?'register':'login')+'"><label class="check"><input type="checkbox" name="accept" value="yes" required>'+L('Li e aceito a ','I accept the ')+'<a href="/privacidade" target="_blank">'+L('política de privacidade','privacy policy')+'</a>.'+'</label>',L('Continuar com Google','Continue with Google'),'google'):'';
+   if(tab==='register')content=form('/actions/signup',input('name',L('Nome','Name'))+email+password(L('Senha (mínimo 8 caracteres)','Password (at least 8 characters)'))+'<label class="check"><input type="checkbox" name="accept" value="yes" required>'+L('Li e aceito a ','I accept the ')+'<a href="/privacidade" target="_blank">'+L('política de privacidade','privacy policy')+'</a>.'+'</label>',L('Criar conta','Create account'));
    else if(tab==='recover'||tab==='resend')content=form(tab==='recover'?'/actions/recover':'/actions/resend',email,L('Enviar instruções','Send instructions'));
    else content=form('/actions/signin',email+password(L('Senha','Password')),L('Entrar','Sign in'))+'<p><a href="/conta?tab=recover'+ts+'">'+L('Esqueci minha senha','Forgot password')+'</a> · <a href="/conta?tab=resend'+ts+'">'+L('Reenviar confirmação','Resend verification')+'</a></p>';
    return render(L('Minha Conta','My Account'),'<section class="auth-card">'+tabs+(notice?'<p role="status" class="status">'+notice+'</p>':'')+(error?'<p class="auth-error" role="alert">'+error+'</p>':'')+(google?'<div class="social">'+google+'</div><p class="divider"><span>'+L('ou com e-mail','or with email')+'</span></p>':'')+(LAB_NOTICE?help:'')+content+(LAB_NOTICE?'<p class="lab-link"><a href="/caixa-local">'+L('Caixa de e-mail fictícia','Local test mailbox')+'</a></p>':'')+'</section>');
@@ -250,6 +251,7 @@ export async function handle(req,{viewOnly=false}={}){
  const publicPage=content(path,lang,url.searchParams);if(publicPage)return render(publicPage.title,publicPage.body);
  if(path==='/acervo')return render(lang==='en'?'Collection':'Acervo','<section><h2>Histórias, HQs e modelagens</h2><p>Conteúdo completo no próximo lote.</p></section>');
  if(path==='/roblox')return render('Roblox','<section><h2>Nottblox</h2><p>Portfólio completo no próximo lote.</p></section>');
+ if(path==='/privacidade'){const p=privacyPage(lang);return render(p.title,p.body);}
  if(path==='/apoiar')return render(L('Apoiar','Support'),'<section><h2>'+L('Em breve','Coming soon')+'</h2><p>'+L('Em breve você poderá apoiar o Marizverso e receber Marizetes.','Soon you will be able to support Marizverso and receive Marizetes.')+'</p></section>');
  if(path==='/carteira'){
   if(!me)return render(L('Carteira','Wallet'),requireAccount());

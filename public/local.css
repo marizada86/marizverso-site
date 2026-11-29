@@ -81,3 +81,4 @@ select{font:inherit;padding:10px;border:1px solid #8998ae;border-radius:5px;back
 .role-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .role-chips form{margin:0}
 .role-chips button{padding:5px 10px;font-size:.85rem}
+.legal{line-height:1.6}.legal h2{margin-top:1.6em;font-size:1.2rem}.legal li{margin:6px 0}

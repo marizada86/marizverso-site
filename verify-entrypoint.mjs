@@ -62,6 +62,7 @@ try{
  ck(consent.status===303&&consent.headers.get('location').includes('err=privacy'),'ordinary consent guidance');
  const email='frontend-ui@example.invalid',password=randomBytes(4).toString('hex');
  const pt=await(await req('/conta')).text(),en=await(await req('/conta?lang=en')).text(),reg=await(await req('/conta?tab=register')).text();ck(pt.includes('auth-card')&&pt.includes('data-password-toggle')&&pt.includes('Entrar')&&!pt.includes('coin-link'),'signed out card and no coin');ck(en.includes('My Account')&&en.includes('Games'), 'English header and login');ck(reg.includes('minlength="8"')&&reg.includes('Criar conta'),'register tab and 8 minimum');
+ const priv=await(await req('/privacidade')).text(),privEN=await(await req('/en/privacidade')).text();ck(priv.includes('Política de Privacidade')&&priv.includes('admin@marizverso.com')&&priv.includes('Uso Limitado')&&privEN.includes('Privacy Policy')&&reg.includes('href="/privacidade"'),'privacy policy page and link from registration');
  ck((await(await req('/acervo')).text()).includes('theme-acervo')&&(await(await req('/roblox')).text()).includes('theme-roblox'),'distinct page headers');
  ck((await req('/actions/signup',{name:'Fixture Web',email,password,accept:'yes'})).status===303,'HTTP signup form');
  const mailbox=await(await req('/caixa-local')).text();
