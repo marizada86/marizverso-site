@@ -210,8 +210,8 @@ export async function handle(req,{viewOnly=false}={}){
   return render(L('Carteira','Wallet'),'<section><h2><img class="coin" src="/marizete-oficial.png" alt=""> '+e(balance)+' Marizetes</h2><p>'+L('Sem transferência ou saque.','No transfers or withdrawals.')+'</p><a href="/apoiar">'+L('Apoiar','Support')+'</a><h3>'+L('Histórico','History')+'</h3>'+list(summary.history,x=>e(x.delta)+' · '+e(x.source))+'<h3>'+L('Pedidos','Orders')+'</h3>'+list(summary.payments,x=>'R$ '+e(x.amount_minor/100)+' · '+e(x.status))+'</section><section><h2>'+L('Catálogo demonstrativo','Demonstration catalog')+'</h2>'+list(catalog.rows,x=>e(x.name)+' · '+e(x.price_units)+' MZ '+(x.owned?'— '+L('adquirido','owned'):form('/actions/acquire',hidden('product',x.id)+(x.kind==='campaign'?input('campaignName',L('Nome da campanha','Campaign name')):''),L('Adquirir','Acquire'))))+'</section>');
  }
  if(path==='/conta/playtest-revisao'){
-  if(!review?.ok)return render('Playtest','<p>'+L('Área reservada à equipe autorizada.','Area reserved for authorized staff.')+'</p>',403);
   const en=lang==='en',L=(pt,eng)=>en?eng:pt;
+  if(!review?.ok)return render('Playtest','<p>'+L('Área reservada à equipe autorizada.','Area reserved for authorized staff.')+'</p>',403);
   const decision=(row,next,reason,label)=>form('/actions/staff-decision',hidden('application',row.id)+hidden('decision',next)+hidden('reason',reason),label);
   return render(L('Revisão Playtest','Playtest review'),'<section><p>'+L('Fila local de solicitações. Cada decisão é registrada.','Local application queue. Each decision is recorded.')+'</p>'+list(review.rows,row=>'<strong>'+e(row.name)+'</strong> · '+e(row.status)+(row.status==='pending'?decision(row,'approved','requirements_met',L('Aprovar','Approve'))+decision(row,'rejected','requirements_not_met',L('Recusar','Decline')):row.status==='approved'?decision(row,'revoked','participation_ended',L('Revogar','Revoke')):''))+'</section>');
  }

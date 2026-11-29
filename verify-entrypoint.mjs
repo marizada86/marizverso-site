@@ -132,6 +132,7 @@ try{
  const approved=await(await req('/conta')).text();ck(approved.includes('Aprovado')&&approved.includes('href="/playtest"'),'approved account menu');
  const launcher=await(await req('/playtest')).text();ck(launcher.includes('Marizverso Launcher')&&launcher.includes('Download indisponível')&&launcher.includes('<button disabled>'),'approved launcher instructions and unavailable download');
  const launcherEN=await(await req('/en/playtest')).text();ck(launcherEN.includes('Download unavailable'),'English launcher instructions');
+ const deniedQueue=await req('/conta/playtest-revisao');ck(deniedQueue.status<500&&(await deniedQueue.text()).includes('Área reservada à equipe autorizada.'),'non-staff review queue denied without server error');
  cookie=secondCookie;const refused=await(await req('/conta')).text();ck(refused.includes('Recusado')&&!refused.includes('href="/playtest"'),'refused status and no menu');
  cookie=reviewerCookie;ck((await req('/actions/staff-decision',{application:applicant,decision:'revoked',reason:'participation_ended'})).status===303,'staff revocation');
  cookie=playerCookie;const revoked=await(await req('/conta')).text();ck(revoked.includes('Revogado')&&!revoked.includes('href="/playtest"'),'revoked state and removed menu');
