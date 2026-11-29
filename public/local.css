@@ -75,3 +75,9 @@ button:focus-visible,.button:focus-visible,summary:focus-visible,.account-sectio
  .facts{grid-template-columns:1fr}
 }
 main nav.account-sections{flex-wrap:nowrap;justify-content:flex-start;grid-row:auto;grid-column:auto}
+select{font:inherit;padding:10px;border:1px solid #8998ae;border-radius:5px;background:#101826;color:#fff}
+.team-list{list-style:none;padding:0;margin:0}
+.team-list>li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #33435c}
+.role-chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.role-chips form{margin:0}
+.role-chips button{padding:5px 10px;font-size:.85rem}

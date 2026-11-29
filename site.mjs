@@ -120,6 +120,16 @@ export async function handle(req,{viewOnly=false}={}){
    if(v.ok)return go('/conta/carteira-admin?ok=1');
    return render(L('Crédito de Marizetes','Marizete credit'),'<p>'+e(v.message??L('Operação indisponível.','Unavailable.'))+'</p><a href="/conta/carteira-admin">'+L('Voltar','Back')+'</a>',400);
   }
+  else if(path==='/actions/team-role'){
+   // B-004/S-403: admin (MFA session) grants/revokes scoped team roles by e-mail; domain enforces target MFA, no self-change, no admin role.
+   const t=await staff.team(headers);
+   if(!t.ok)return go('/conta/equipe-papeis?err=denied');
+   const target=t.rows.find(r=>r.email===String(data.email??'').trim().toLowerCase());
+   if(!target)return go('/conta/equipe-papeis?err=account');
+   const v=await staff.setTeamRole(headers,target.id,data.role,data.mode);
+   if(v.ok)return go('/conta/equipe-papeis?ok='+(data.mode==='revoke'?'revoked':'granted'));
+   return go('/conta/equipe-papeis?err='+(/verificação em duas etapas/.test(v.message??'')?'mfa':'denied'));
+  }
   else if(path==='/actions/staff-decision'){const v=await staff.decide(headers,data.application,data.decision,data.reason);if(v.ok)return go('/conta/playtest-revisao');}
   else if(path==='/actions/apply'){const v=await site.request(headers,data.accept==='yes');if(v.accepted)return go('/conta');}
   else if(path==='/actions/invite'){const v=await ruth.invite(headers,data.campaign,data.userId);if(v.ok)return go('/ruth');}
@@ -144,6 +154,19 @@ export async function handle(req,{viewOnly=false}={}){
   const state={not_started:L('Não provisionada','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionada','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
   const button=s.state==='not_started'?form('/actions/ruth-wallet-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo o provisionamento único da carteira do Ruth.','I confirm the one-time Ruth wallet provisioning.')+'</label>',L('Provisionar carteira','Provision wallet')):'';
   return render(L('Carteira Ruth','Ruth wallet'),'<section class="auth-card"><h2>'+L('Cliente Ruth com carteira','Ruth wallet client')+'</h2><p>'+e(state)+'</p><p>openid · profile · email · wallet:read · ruth:purchase</p><p>'+L('Cliente, segredo e segredo do projetor são entregues uma única vez. Guarde-os no armazenamento seguro da homologação; não compartilhe o arquivo.','Client, secret and projector secret are delivered once. Store them in the staging secret store; do not share the file.')+'</p>'+button+'</section>');
+ }
+ if(path==='/conta/equipe-papeis'){
+  const team=await staff.team(headers);
+  if(!team.ok)return render(L('Papéis da equipe','Team roles'),'<p>'+L('Área reservada à administração.','Reserved for administration.')+'</p>',403);
+  const roleLabels={admin:L('Administração','Administration'),staff:L('Equipe','Staff'),playtest_reviewer:L('Revisão de Playtest','Playtest review'),ruth_moderator:L('Moderação do Ruth','Ruth moderation')};
+  const members=new Map();for(const r of team.rows){const m=members.get(r.id)??{...r,roles:[]};if(r.role)m.roles.push(r.role);members.set(r.id,m)}
+  const staffMembers=[...members.values()].filter(m=>m.roles.length);
+  const okMsg={granted:L('Papel concedido.','Role granted.'),revoked:L('Papel removido.','Role removed.')}[url.searchParams.get('ok')];
+  const errMsg={mfa:L('A conta precisa ativar a verificação em duas etapas antes de receber um papel.','The account must turn on two-step verification before receiving a role.'),account:L('Não há conta confirmada com esse e-mail.','No verified account with that e-mail.'),denied:L('Operação não permitida (você não pode alterar o próprio papel nem conceder Administração).','Operation not allowed (you cannot change your own role or grant Administration).')}[url.searchParams.get('err')];
+  const mfaChip=m=>m.mfa?'<span class="chip ok">✓ '+L('2 etapas','2-step')+'</span>':'<span class="chip warn">! '+L('sem 2 etapas','no 2-step')+'</span>';
+  const roleSelect='<label>'+L('Papel','Role')+'<select name="role" required>'+['staff','playtest_reviewer','ruth_moderator'].map(r=>'<option value="'+r+'">'+roleLabels[r]+'</option>').join('')+'</select></label>';
+  const rows=staffMembers.length?'<ul class="team-list">'+staffMembers.map(m=>'<li><div><strong>'+e(m.name)+'</strong> <span class="muted">'+e(m.email)+'</span> '+mfaChip(m)+'</div><div class="role-chips">'+m.roles.map(r=>'<span class="chip">'+e(roleLabels[r]??r)+'</span>'+(r==='admin'?'':form('/actions/team-role',hidden('email',m.email)+hidden('role',r)+hidden('mode','revoke'),L('Remover','Remove'),'secondary'))).join('')+'</div></li>').join('')+'</ul>':'<p class="muted">'+L('Ninguém tem papel da equipe ainda.','No one has a team role yet.')+'</p>';
+  return render(L('Papéis da equipe','Team roles'),(okMsg?'<p role="status" class="status">'+okMsg+'</p>':'')+(errMsg?'<p class="auth-error" role="alert">'+errMsg+'</p>':'')+'<section><h2>'+L('Conceder papel','Grant role')+'</h2><p class="muted">'+L('A pessoa precisa ter conta confirmada e verificação em duas etapas ativa. Cada mudança fica na auditoria.','The person needs a verified account with two-step verification on. Every change is audited.')+'</p>'+form('/actions/team-role',input('email',L('E-mail da conta','Account e-mail'),'email')+roleSelect+hidden('mode','grant'),L('Conceder','Grant'))+'</section><section><h2>'+L('Equipe atual','Current team')+'</h2>'+rows+'</section><p><a href="/conta?secao=equipe">'+L('Voltar para a conta','Back to account')+'</a></p>');
  }
  if(path==='/conta/carteira-admin'){
   const team=await staff.team(headers);
@@ -190,7 +213,8 @@ export async function handle(req,{viewOnly=false}={}){
   const ptLabel=statusLabels[program?.state]??program?.state??statusLabels.not_applied;
   const mfaOn=!!me.twoFactorEnabled;
   const ruthAdmin=await lab.ruthProvisionStatus(headers);
-  const isTeam=!!(ruthAdmin.ok||review?.ok);
+  const teamAdmin=(await staff.team(headers)).ok;
+  const isTeam=!!(ruthAdmin.ok||review?.ok||teamAdmin);
   let alias=null;try{alias=lab.db.prepare('SELECT alias FROM public_rank_aliases WHERE user_id=? AND revoked_at IS NULL').get(me.id)?.alias??null}catch{}
   const tabs=[['geral',L('Visão geral','Overview')],['perfil',L('Perfil','Profile')],['seguranca',L('Segurança','Security')],['carteira',L('Carteira','Wallet')],['playtest','Playtest'],['privacidade',L('Privacidade','Privacy')],...(isTeam?[['equipe',L('Equipe','Team')]]:[])];
   const asked=url.searchParams.get('secao');const tab=tabs.some(([k])=>k===asked)?asked:'geral';
@@ -216,7 +240,7 @@ export async function handle(req,{viewOnly=false}={}){
    carteira:'<section><h2>'+L('Carteira','Wallet')+'</h2><p class="balance-large">'+marizetes(balance)+'</p><p>'+L('Marizetes são a moeda do Marizverso, usada em conteúdos e apps como o Ruth. Não há transferência nem saque.','Marizetes are the Marizverso currency, used for content and apps such as Ruth. No transfers or withdrawals.')+'</p><a class="button primary" href="/carteira">'+L('Ver histórico e catálogo','View history and catalog')+'</a></section>',
    playtest:'<section><h2>Playtest</h2><p>'+L('O programa Playtest dá acesso antecipado aos jogos do Marizverso em troca de relatos sobre o que você jogou.','The Playtest program gives early access to Marizverso games in exchange for reports on what you played.')+'</p><p>'+L('Situação','Status')+': <strong>'+e(ptLabel)+'</strong></p>'+(program?.canRequest?form('/actions/apply','<label class="check"><input type="checkbox" name="accept" value="yes" required> '+L('Aceito as regras do programa.','I accept the program rules.')+'</label>',L('Solicitar participação','Apply')):'')+(program?.state==='approved'?'<a class="button primary" href="/playtest">'+L('Acessar área Playtest','Open Playtest area')+'</a>':'')+'</section>',
    privacidade:'<section><h2>'+L('Placar público','Public leaderboard')+'</h2><p>'+(alias?L('Você aparece no placar público como ','You appear on the public leaderboard as ')+'<strong>'+e(alias)+'</strong>.':L('Você não aparece no placar público.','You do not appear on the public leaderboard.'))+'</p><p class="muted">'+L('Só o pseudônimo e a pontuação são públicos; seu nome e e-mail nunca aparecem.','Only the alias and score are public; your name and email never appear.')+'</p>'+form('/actions/alias',input('alias',L('Pseudônimo','Alias'),'text',alias?'value="'+e(alias)+'"':'')+'<label class="check"><input type="checkbox" name="consent" value="yes"'+(alias?' checked':'')+'> '+L('Aceito aparecer no placar público','I agree to appear publicly')+'</label>',L('Salvar preferência','Save preference'))+'</section>',
-   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest','Review Playtest applications')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+L('Identidade Ruth (homologação)','Ruth identity (staging)')+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
+   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest','Review Playtest applications')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+L('Identidade Ruth (homologação)','Ruth identity (staging)')+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
   };
   return render(L('Minha Conta','My Account'),staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
  }

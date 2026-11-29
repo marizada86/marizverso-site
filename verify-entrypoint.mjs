@@ -122,7 +122,7 @@ try{
  try{
   qa.pragma('foreign_keys=ON');
   reviewer=qa.prepare('SELECT id FROM site_users WHERE email_normalized=?').get('reviewer@example.invalid').id;
-  qa.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run('fixture-reviewer-role',reviewer,'playtest_reviewer',null,Date.now());
+  qa.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run('fixture-reviewer-role',reviewer,'playtest_reviewer',null,Date.now());qa.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run('fixture-admin-role',reviewer,'admin',null,Date.now());
   const app=qa.prepare('SELECT a.id FROM playtest_applications a JOIN site_users u ON u.id=a.user_id WHERE u.email_normalized=?');
   applicant=app.get(email).id;declined=app.get('declined@example.invalid').id;
  }finally{qa.close()}
@@ -131,10 +131,15 @@ try{
  ck(!queue.includes('<strong>Fixture Reviewer</strong>')&&queue.includes('<strong>Fixture Declined</strong>')&&queue.includes('Aprovar')&&queue.includes('Recusar'),'ordinary staff review queue');
  ck((await req('/actions/staff-decision',{application:applicant,decision:'approved',reason:'requirements_met'})).status===303,'staff approval');
  ck((await req('/actions/staff-decision',{application:declined,decision:'rejected',reason:'requirements_not_met'})).status===303,'staff refusal');
+ const rolesPage=(await(await req('/conta/equipe-papeis')).text()).split('</header>').pop();ck(rolesPage.includes('action="/actions/team-role"')&&rolesPage.includes('reviewer@example.invalid')&&!rolesPage.includes('fixture-admin-role'),'admin team roles page');
+ const noMfa=await req('/actions/team-role',{email,role:'staff',mode:'grant'});ck(noMfa.status===303&&noMfa.headers.get('location').includes('err=mfa'),'team role refused without target MFA');
+ const self=await req('/actions/team-role',{email:'reviewer@example.invalid',role:'staff',mode:'grant'});ck(self.status===303&&self.headers.get('location').includes('err=denied'),'admin cannot change own roles');
+ const adminRole=await req('/actions/team-role',{email:'declined@example.invalid',role:'admin',mode:'grant'});ck(adminRole.headers.get('location')?.includes('err='),'admin role not grantable from UI');
  cookie=playerCookie;
  const approved=await(await req('/conta')).text();ck(approved.includes('Aprovado')&&approved.includes('href="/playtest"'),'approved account menu');
  const launcher=await(await req('/playtest')).text();ck(launcher.includes('Marizverso Launcher')&&launcher.includes('Download indisponível')&&launcher.includes('<button disabled>'),'approved launcher instructions and unavailable download');
  const launcherEN=await(await req('/en/playtest')).text();ck(launcherEN.includes('Download unavailable'),'English launcher instructions');
+ ck((await(await req('/conta/equipe-papeis')).text()).includes('Área reservada à administração.')&&(await req('/actions/team-role',{email,role:'staff',mode:'grant'})).headers.get('location').includes('err=denied'),'non-admin cannot manage team roles');
  const deniedQueue=await req('/conta/playtest-revisao');ck(deniedQueue.status<500&&(await deniedQueue.text()).includes('Área reservada à equipe autorizada.'),'non-staff review queue denied without server error');
  cookie=secondCookie;const refused=await(await req('/conta')).text();ck(refused.includes('Recusado')&&!refused.includes('href="/playtest"'),'refused status and no menu');
  cookie=reviewerCookie;ck((await req('/actions/staff-decision',{application:applicant,decision:'revoked',reason:'participation_ended'})).status===303,'staff revocation');

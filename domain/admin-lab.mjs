@@ -49,7 +49,7 @@ export function createAdminLab(lab){
  async function team(headers){
   const id=await actor(headers,'admin');
   if(!id)return fail();
-  return {ok:true,rows:db.prepare("SELECT u.id,u.display_name AS name,g.role FROM site_users u LEFT JOIN active_role_grants g ON g.user_id=u.id WHERE u.status='active' AND u.email_verified_at IS NOT NULL ORDER BY u.display_name,g.role").all()};
+  return {ok:true,rows:db.prepare("SELECT u.id,u.display_name AS name,u.email_normalized AS email,COALESCE(a.twoFactorEnabled,0) AS mfa,g.role FROM site_users u LEFT JOIN auth_users a ON a.id=u.id LEFT JOIN active_role_grants g ON g.user_id=u.id WHERE u.status='active' AND u.email_verified_at IS NOT NULL ORDER BY u.display_name,g.role").all()};
  }
  async function setTeamRole(headers,targetId,role,mode){
   const id=await actor(headers,'admin');
