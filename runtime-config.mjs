@@ -16,3 +16,5 @@ export const COOKIE_PREFIX=STAGING?'mz_staging':'mz_lab';
 
 if(process.env.MZ_TEST_SMTP_ENABLED&&(!STAGING||process.env.MZ_TEST_SMTP_ENABLED!=='1'))throw Error('Test SMTP requires staging profile');
 export const TEST_SMTP=STAGING&&process.env.MZ_TEST_SMTP_ENABLED==='1';
+// Laboratory banners and test-only hints (fictional mailbox, example.invalid guidance). Every supported profile today is non-production.
+export const LAB_NOTICE=profile==='loopback'||profile==='staging';

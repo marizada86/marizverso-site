@@ -15,7 +15,7 @@ function ck(v,l){if(!v)throw Error('Assertion '+l);checks.push(l)}
 const req=(path,body)=>fetch(path.startsWith('http://')?path:origin+path,{redirect:'manual',headers:{origin,...(cookie?{cookie}:{}),...(body?{'content-type':'application/x-www-form-urlencoded'}:{})},...(body?{method:'POST',body:new URLSearchParams(body)}:{})});
 try{
  await Promise.race([new Promise((resolve,reject)=>{let text='';server.stdout.on('data',c=>{text+=c;if(text.includes('Ready in'))resolve()});server.once('error',reject);server.once('exit',()=>reject(Error('server exit')))}),new Promise((_,r)=>setTimeout(()=>r(Error('startup timeout')),15000).unref())]);
- const home=await req('/');ck(home.ok&&(await home.text()).includes('CANDIDATO LOCAL'),'HTTP home and candidate notice');
+ const home=await req('/');ck(home.ok&&(await home.text()).includes('Ambiente de teste do Marizverso 2.0'),'HTTP home and candidate notice');
  const icon=await req('/marizete-oficial.png');ck(icon.ok&&icon.headers.get('content-type')==='image/png'&&(await icon.arrayBuffer()).byteLength>0,'official coin served');
  ck((await req('/jogos')).ok,'public games');
  const get=async path=>{const response=await req(path);if([301,302,307,308].includes(response.status)){const u=new URL(response.headers.get('location'),origin);if(u.origin!==origin)throw Error('Unexpected external redirect');return req(u.href)}return response};
@@ -24,6 +24,7 @@ try{
   ck(apps.includes('href="https://ruth.marizverso.com/"')&&apps.includes('/apps/ruth.png')&&apps.includes('<h2>Ruth</h2>'),'official Ruth card '+prefix);
   const head=apps.split('</header>')[0];
   ck(head.includes('href="'+prefix+'/apps"')&&!head.includes('href="'+prefix+'/ruth"'),'Apps menu replaces Ruth '+prefix);
+  ck(!head.includes('href="'+prefix+'/roblox"')&&head.includes('class="button primary signin"'),'provisional Roblox out of menu and sign-in button '+prefix);
  }
  const ruthIcon=await req('/apps/ruth.png');ck(ruthIcon.ok&&Buffer.from(await ruthIcon.arrayBuffer()).equals(readFileSync(join(root,'public','apps','ruth.png'))),'approved public app icon');
  const localRuth=await(await req('/ruth')).text();ck(localRuth.includes('demonstração local')&&localRuth.includes('não é o aplicativo oficial'),'local Ruth demo explicitly separate');
@@ -69,7 +70,9 @@ try{
  ck([200,302,303].includes((await req(link)).status),'ordinary local email confirmation');
  const login=await req('/actions/signin',{email,password});ck(login.status===303,'HTTP signin form');
  cookie=login.headers.getSetCookie().find(x=>x.startsWith('mz_lab.session_token=')).split(';',1)[0];
- ck((await(await req('/conta')).text()).includes('Conta central confirmada'),'HTTP session and account');
+ ck((await(await req('/conta')).text()).includes('E-mail confirmado'),'HTTP session and account');
+ const signedGames=await(await req('/jogos')).text(),signedHead=signedGames.split('</header>')[0];
+ ck(signedHead.includes('class="account-name">Fixture Web<')&&signedHead.includes(email)&&signedHead.includes('/actions/signout')&&!signedHead.includes('class="button primary signin"'),'signed-in name, email and sign out in every page header');
  ck((await req('/actions/support',{amount:'20'})).status===400,'D2: support order disabled');
  ck((await(await req('/apoiar')).text()).includes('Em breve'),'D2: Apoiar shows coming soon');
  ck((await req('/actions/acquire',{product:'fixture-free'})).status===303,'free content via form');
@@ -108,7 +111,7 @@ try{
  ck((await(await req('/conta/mfa-desafio')).text()).includes('Código do autenticador'),'MFA challenge form');
  const final=await req('/actions/mfa-verify',{code:await otp.totp()});ck(final.status===303,'official MFA challenge complete');
  reviewerCookie=final.headers.getSetCookie().find(x=>x.startsWith('mz_lab.session_token=')).split(';',1)[0];
- cookie=reviewerCookie;ck((await(await req('/conta')).text()).includes('MFA: habilitado'),'verified MFA status');
+ cookie=reviewerCookie;ck((await(await req('/conta')).text()).includes('Verificação em duas etapas: ativa'),'verified MFA status');
 
  const secondCookie=await addAccount('Fixture Declined','declined@example.invalid','en');
  cookie=secondCookie;ck((await req('/actions/apply',{accept:'yes'})).status===303,'second application');
@@ -124,7 +127,7 @@ try{
   applicant=app.get(email).id;declined=app.get('declined@example.invalid').id;
  }finally{qa.close()}
  cookie=reviewerCookie;
- const queue=await(await req('/conta/playtest-revisao')).text();
+ const queue=(await(await req('/conta/playtest-revisao')).text()).split('</header>').pop();
  ck(!queue.includes('<strong>Fixture Reviewer</strong>')&&queue.includes('<strong>Fixture Declined</strong>')&&queue.includes('Aprovar')&&queue.includes('Recusar'),'ordinary staff review queue');
  ck((await req('/actions/staff-decision',{application:applicant,decision:'approved',reason:'requirements_met'})).status===303,'staff approval');
  ck((await req('/actions/staff-decision',{application:declined,decision:'rejected',reason:'requirements_not_met'})).status===303,'staff refusal');
