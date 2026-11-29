@@ -1,1 +1,2 @@
-export const metadata={title:'Marizverso 2.0 — Local',description:'Candidato local de homologação'};export default function RootLayout({children}){return <html lang="pt-BR"><head><link rel="stylesheet" href="/local.css"/></head><body>{children}</body></html>}
+import {LAB_NOTICE} from '../runtime-config.mjs';
+export const metadata={title:LAB_NOTICE?'Marizverso 2.0 — Teste':'Marizverso',description:LAB_NOTICE?'Ambiente de teste do Marizverso 2.0':'Jogos, histórias, RPG e o app Ruth do universo Marizverso.'};export default function RootLayout({children}){return <html lang="pt-BR"><head><link rel="stylesheet" href="/local.css"/></head><body>{children}</body></html>}

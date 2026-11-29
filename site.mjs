@@ -1,7 +1,7 @@
 import {content} from './public-content.mjs';
 import {page} from './layout.mjs';
 import {createAccountLab,ORIGIN} from './domain/account-lab.mjs';
-import {STAGING,LAB_NOTICE} from './runtime-config.mjs';
+import {DEPLOYED,LAB_NOTICE} from './runtime-config.mjs';
 import {createWalletLab} from './domain/wallet-lab.mjs';
 import {createRuthLab} from './domain/ruth-lab.mjs';
 import {createPlaytestLab} from './domain/playtest-lab.mjs';
@@ -102,7 +102,7 @@ export async function handle(req,{viewOnly=false}={}){
   else if(path==='/actions/profile'){out=await authCall('/update-user',{name:data.name});if(out.ok)return go('/conta',out);}
   else if(path==='/actions/acquire'){const v=await wallet.acquire(headers,data.product,randomUUID(),data.campaignName);if(v.ok)return go('/carteira');}
   else if(path==='/actions/ruth-identity-provision'||path==='/actions/ruth-identity-rotate'){
-   if(!STAGING||!me||data.confirm!=='yes')return render('Identidade Ruth','<p>Operação indisponível.</p>',403);
+   if(!DEPLOYED||!me||data.confirm!=='yes')return render('Identidade Ruth','<p>Operação indisponível.</p>',403);
    const result=path==='/actions/ruth-identity-rotate'?await lab.rotateRuthIdentity(headers):await lab.provisionRuthIdentity(headers);
    if(!result.ok)return render('Identidade Ruth','<p>Operação não concluída. Consulte o estado e não repita sem revisão.</p>',400);
    // One-time response to the authorized operator, never in a page/RSC payload or server log.
@@ -189,15 +189,15 @@ export async function handle(req,{viewOnly=false}={}){
    const tab=['login','register','recover','resend'].includes(url.searchParams.get('tab'))?url.searchParams.get('tab'):'login';
    const en=lang==='en',L=(pt,eng)=>en?eng:pt,ts=en?'&lang=en':'';
    const password=label=>'<label>'+label+'<span class="password-field"><input name="password" type="password" minlength="8" maxlength="128" required><button class="toggle" type="button" data-password-toggle aria-pressed="false">'+L('Mostrar','Show')+'</button></span></label>';
-   const email=input('email','E-mail','email','autocomplete="email" placeholder="teste@example.invalid"');
+   const email=input('email','E-mail','email','autocomplete="email" placeholder="'+(LAB_NOTICE?'teste@example.invalid':L('voce@email.com','you@email.com'))+'"');
    const tabs='<nav class="account-tabs" aria-label="Conta"><a '+(tab==='login'?'aria-current="page"':'')+' href="/conta?tab=login'+ts+'">'+L('Entrar','Sign in')+'</a><a '+(tab==='register'?'aria-current="page"':'')+' href="/conta?tab=register'+ts+'">'+L('Cadastrar','Register')+'</a></nav>';
-   const notice=url.searchParams.has('registered')?L('Confira a caixa local para confirmar o e-mail.','Check the local mailbox to verify your email.'):url.searchParams.has('sent')?L('Se a conta estiver apta, as instruções estarão na caixa local.','If eligible, instructions will be in the local mailbox.'):url.searchParams.has('reset')?L('Senha atualizada. Entre novamente.','Password updated. Sign in again.'):'';
+   const notice=url.searchParams.has('registered')?(LAB_NOTICE?L('Confira a caixa local para confirmar o e-mail.','Check the local mailbox to verify your email.'):L('Enviamos um e-mail para confirmar seu cadastro. Confira também o spam.','We sent an email to confirm your registration. Also check your spam folder.')):url.searchParams.has('sent')?(LAB_NOTICE?L('Se a conta estiver apta, as instruções estarão na caixa local.','If eligible, instructions will be in the local mailbox.'):L('Se houver uma conta com esse e-mail, enviamos as instruções. Confira também o spam.','If there is an account with that email, we sent instructions. Also check your spam folder.')):url.searchParams.has('reset')?L('Senha atualizada. Entre novamente.','Password updated. Sign in again.'):'';
    const errorMessages={
-    'fixture-email':L('Use um e-mail de teste terminado em @example.invalid, como teste@example.invalid. Não use sua conta real.','Use a test address ending in @example.invalid, such as test@example.invalid. Do not use a real account.'),
+    'fixture-email':LAB_NOTICE?L('Use um e-mail de teste terminado em @example.invalid, como teste@example.invalid. Não use sua conta real.','Use a test address ending in @example.invalid, such as test@example.invalid. Do not use a real account.'):L('Confira o e-mail digitado.','Check the email address you typed.'),
     'password-length':L('A senha precisa ter de 8 a 128 caracteres.','Password must be 8 to 128 characters.'),
     'privacy':L('Marque o aceite do aviso de privacidade para continuar.','Accept the privacy notice to continue.'),
-    'google':L('Não foi possível entrar com o Google. Contas com verificação em duas etapas (equipe) entram com e-mail e senha; nesta homologação, só endereços liberados podem usar o Google.','Could not sign in with Google. Accounts with two-step verification (team) sign in with email and password; in this staging only allowlisted addresses can use Google.'),
-    'continue':L('Não foi possível continuar. Confira o e-mail e a senha ou confirme seu cadastro na caixa local. Você pode reenviar a confirmação ou recuperar a senha.','Could not continue. Check your email and password or verify your account in the local mailbox. You can resend verification or reset your password.')
+    'google':L('Não foi possível entrar com o Google. Contas com verificação em duas etapas (equipe) entram com e-mail e senha.','Could not sign in with Google. Accounts with two-step verification (team) sign in with email and password.')+(LAB_NOTICE?L(' Nesta homologação, só endereços liberados podem usar o Google.',' In this staging only allowlisted addresses can use Google.'):'')+(L(' Se você já tem conta com senha neste e-mail, entre com e-mail e senha.',' If you already have a password account with this email, sign in with email and password.')),
+    'continue':L('Não foi possível continuar. Confira o e-mail e a senha ou confirme seu cadastro pelo link enviado ao seu e-mail. Você pode reenviar a confirmação ou recuperar a senha.','Could not continue. Check your email and password or confirm your registration through the link sent to your email. You can resend verification or reset your password.')
    };
    const key=url.searchParams.get('err');const error=Object.hasOwn(errorMessages,key)?errorMessages[key]:null;
    const help='<p class="muted">'+L('Este teste não usa seu e-mail real. Cadastre uma conta como teste@example.invalid, com uma senha fictícia de pelo menos 8 caracteres. Depois, abra a caixa local, confirme e entre.','This test does not use your real email. Register a test@example.invalid account with a fictional password of at least 8 characters. Then open the local mailbox, verify and sign in.')+'</p>';
@@ -244,7 +244,7 @@ export async function handle(req,{viewOnly=false}={}){
   };
   return render(L('Minha Conta','My Account'),staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
  }
- if(path==='/caixa-local'&&STAGING)return render(L('Caixa de teste','Test mailbox'),'<p>'+L('Entrega de teste reservada ao operador autorizado; não há caixa pública em homologação.','Test delivery is reserved for the authorized operator; no public staging mailbox.')+'</p>',403);
+ if(path==='/caixa-local'&&DEPLOYED)return render(L('Caixa de teste','Test mailbox'),'<p>'+L('Entrega de teste reservada ao operador autorizado; não há caixa pública em homologação.','Test delivery is reserved for the authorized operator; no public staging mailbox.')+'</p>',403);
  if(path==='/caixa-local')return render(L('Caixa de teste local','Local test mailbox'),'<p>'+L('Somente mensagens fictícias desta execução. Nunca use e-mail real.','Only fictional messages in this session. Never use real email.')+'</p>'+list(lab.inbox.filter(x=>['verification','reset'].includes(x.kind)),x=>e(x.recipient)+' · <a href="'+e(x.url)+'">'+(x.kind==='reset'?L('Redefinir senha','Reset password'):L('Confirmar conta de teste','Verify test account'))+'</a>'));
  if(path==='/redefinir'){const token=url.searchParams.get('token');return render(L('Redefinir senha','Reset password'),token?'<section class="auth-card">'+form('/actions/reset',hidden('token',token)+input('password',L('Nova senha','New password'),'password','minlength="8" maxlength="128"'),L('Redefinir','Reset'))+'</section>':'<p>'+L('Solicite novo link pela Minha Conta.','Request a new link from My Account.')+'</p>');}
  const publicPage=content(path,lang,url.searchParams);if(publicPage)return render(publicPage.title,publicPage.body);

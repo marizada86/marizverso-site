@@ -1,7 +1,7 @@
 // B-003: real delivery and Google sign-in for the staging QA only, behind an explicit recipient allowlist.
 // Secrets come from operator-provided files; values are never logged or rendered.
 import { readFileSync } from 'node:fs';
-import { STAGING } from '../runtime-config.mjs';
+import { STAGING,PRODUCTION,DEPLOYED } from '../runtime-config.mjs';
 const emailShape=/^[a-z0-9][a-z0-9._+-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 export const fixtureEmail=email=>typeof email==='string'&&/^[a-z0-9][a-z0-9._+-]*@example\.invalid$/i.test(email);
 // {resend_api_key, from, recipients:[...]} — Resend SMTP (smtp.resend.com:465, user "resend").
@@ -24,9 +24,26 @@ export function parseGoogle(raw){
 function fromFile(name,parse){
  const path=process.env[name];
  if(!path)return null;
- if(!STAGING)throw Error(name+' requires staging profile');
+ if(!DEPLOYED)throw Error(name+' requires a deployed profile');
  return parse(readFileSync(path,'utf8'));
 }
 export function stagingIntegrations(){
+ if(!STAGING)throw Error('Staging integrations require staging profile');
  return {realMail:fromFile('MZ_QA_REAL_MAIL_FILE',parseRealMail),google:fromFile('MZ_GOOGLE_OAUTH_FILE',parseGoogle)};
+}
+export const realEmail=email=>typeof email==='string'&&emailShape.test(email.trim().toLowerCase())&&!fixtureEmail(email.trim())&&email.length<=254;
+// Production (B-004 S-404): {resend_api_key, from}. No allowlist; every real address can receive account mail.
+export function parseProductionMail(raw){
+ const d=typeof raw==='string'?JSON.parse(raw):raw;
+ if(!d||typeof d.resend_api_key!=='string'||!/^re_[A-Za-z0-9_]{16,}$/.test(d.resend_api_key))throw Error('Mail: invalid key format');
+ const from=typeof d.from==='string'?d.from.trim():'';
+ const addr=(from.match(/<([^<>]+)>$/)?.[1]??from).toLowerCase();
+ if(!emailShape.test(addr)||addr.endsWith('@example.invalid')||from.length>120)throw Error('Mail: invalid sender');
+ return Object.freeze({key:d.resend_api_key,from,recipients:null});
+}
+export function productionIntegrations(){
+ if(!PRODUCTION)throw Error('Production integrations require production profile');
+ const realMail=fromFile('MZ_MAIL_FILE',parseProductionMail);
+ if(!realMail)throw Error('Production requires MZ_MAIL_FILE');
+ return {realMail,google:fromFile('MZ_GOOGLE_OAUTH_FILE',parseGoogle)};
 }

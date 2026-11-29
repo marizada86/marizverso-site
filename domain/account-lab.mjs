@@ -18,8 +18,8 @@ const {oauthProvider}=await import(pathToFileURL(require.resolve('@better-auth/o
 const oidcScopes=['openid','profile','email','wallet:read','ruth:purchase'];
 const oidcMethods=new Map([['GET /.well-known/openid-configuration',true],['GET /.well-known/oauth-authorization-server',true],['GET /jwks',true],['GET /oauth2/authorize',true],['POST /oauth2/consent',true],['POST /oauth2/token',true],['GET /oauth2/userinfo',true],['POST /oauth2/introspect',true],['POST /oauth2/revoke',true]]);
 
-import {ORIGIN,STAGING,COOKIE_PREFIX,RUTH_ORIGIN,TEST_SMTP} from '../runtime-config.mjs';
-import {stagingIntegrations} from './qa-integrations.mjs';
+import {ORIGIN,STAGING,PRODUCTION,DEPLOYED,COOKIE_PREFIX,RUTH_ORIGIN,TEST_SMTP} from '../runtime-config.mjs';
+import {stagingIntegrations,productionIntegrations,realEmail} from './qa-integrations.mjs';
 const ruthIdentityResource=ORIGIN+'/api/internal/ruth-identity/v1';
 const ruthScopes=['openid','profile','email'];
 // Wallet mode (B-002): Ruth requests a token whose audience is the wallet resource.
@@ -42,8 +42,9 @@ export const STAGING_DB=join(root,'..','data','staging-account-candidate.sqlite'
 export const FRAMEWORK_QA_DB=join(root,'..','data','framework-qa-candidate.sqlite');
 export const WEB_QA_DB=join(root,'..','data','web-qa-candidate.sqlite');
 export const QA_DB=join(root,'..','data','qa-candidate.sqlite');
+export const PRODUCTION_DB=join(root,'..','data','marizverso-central.sqlite');
 export function assertCandidate(db){
- if(![LOCAL_DB,STAGING_DB,QA_DB,WEB_QA_DB,FRAMEWORK_QA_DB].includes(db.name))throw Error('Candidate database only');
+ if(![LOCAL_DB,STAGING_DB,QA_DB,WEB_QA_DB,FRAMEWORK_QA_DB,PRODUCTION_DB].includes(db.name))throw Error('Candidate database only');
 }
 function migrate(db,id,sql){
  const sha=createHash('sha256').update(sql).digest('hex');
@@ -56,12 +57,13 @@ function migrate(db,id,sql){
 export async function createAccountLab({qa=false,bootstrap=false,integrations}={}){
  if(integrations&&qa!==true)throw Error('Integration fixtures are QA-only');
  // B-003: staging reads operator files; QA fixtures may inject parsed config and a capturing transport.
- const integ=qa===true?{realMail:null,google:null,transport:null,...integrations}:STAGING&&qa===false?{...stagingIntegrations(),transport:null}:{realMail:null,google:null,transport:null};
- const realRecipient=email=>typeof email==='string'&&!!integ.realMail?.recipients.includes(email.trim().toLowerCase());
- const allowedEmail=email=>fixtureEmail(email)||realRecipient(email);
- if(bootstrap&&(!STAGING||qa!==false))throw Error('Initial QA setup requires dedicated staging process');
- if(STAGING&&qa!==false)throw Error('QA fixture privileges unavailable in staging');
- const name=STAGING?STAGING_DB:qa==='framework'?FRAMEWORK_QA_DB:qa==='web'?WEB_QA_DB:qa===true?QA_DB:LOCAL_DB;
+ const integ=qa===true?{realMail:null,google:null,transport:null,...integrations}:PRODUCTION&&qa===false?{...productionIntegrations(),transport:null}:STAGING&&qa===false?{...stagingIntegrations(),transport:null}:{realMail:null,google:null,transport:null};
+ // Production: any real address. Staging: only the operator allowlist.
+ const realRecipient=email=>typeof email==='string'&&!!integ.realMail&&(PRODUCTION?realEmail(email):integ.realMail.recipients.includes(email.trim().toLowerCase()));
+ const allowedEmail=email=>PRODUCTION?realRecipient(email):fixtureEmail(email)||realRecipient(email);
+ if(bootstrap&&(!DEPLOYED||qa!==false))throw Error('Initial admin setup requires a dedicated deployed process');
+ if(DEPLOYED&&qa!==false)throw Error('QA fixture privileges unavailable on a deployed server');
+ const name=PRODUCTION?PRODUCTION_DB:STAGING?STAGING_DB:qa==='framework'?FRAMEWORK_QA_DB:qa==='web'?WEB_QA_DB:qa===true?QA_DB:LOCAL_DB;
  const db=new Database(name);assertCandidate(db);db.pragma('foreign_keys=ON');
  db.exec('CREATE TABLE IF NOT EXISTS local_migrations(id TEXT PRIMARY KEY,sha256 TEXT NOT NULL,applied_at INTEGER NOT NULL) STRICT; CREATE TABLE IF NOT EXISTS local_auth_secret(id INTEGER PRIMARY KEY CHECK(id=1),secret TEXT NOT NULL) STRICT');
  db.prepare('INSERT OR IGNORE INTO local_auth_secret VALUES (1,?)').run(randomBytes(48).toString('hex'));
@@ -78,7 +80,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
      const subject={verification:'Marizverso — confirme seu e-mail',reset:'Marizverso — redefinição de senha','existing-account-notice':'Marizverso — você já tem uma conta'}[kind];
      if(!subject)throw Error('Delivery unavailable');
      const body={verification:'Para confirmar seu e-mail na conta Marizverso, abra o link abaixo (válido por 20 minutos):',reset:'Para escolher uma nova senha da conta Marizverso, abra o link abaixo (válido por 20 minutos):','existing-account-notice':'Alguém tentou criar uma conta Marizverso com este e-mail, mas ele já está cadastrado. Se foi você, entre ou recupere a senha.'}[kind];
-     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+'\n\nSe você não pediu isso, ignore esta mensagem.\n\nAmbiente de homologação (dev.marizverso.com).'});
+     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+'\n\nSe você não pediu isso, ignore esta mensagem.'+(STAGING?'\n\nAmbiente de homologação (dev.marizverso.com).':'')});
      return;
    }
    if(smtp){
@@ -95,7 +97,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(qa===true)return true;
    if(!authorizedAdmin(ctx.user,ctx.session))return false;
    if(['create','read'].includes(ctx.action))return true;
-   if(!STAGING||ctx.action!=='rotate')return false;
+   if(!DEPLOYED||ctx.action!=='rotate')return false;
    const scope=rotationContext.getStore();
    return !!(scope&&scope.userId===ctx.user.id&&scope.sessionId===ctx.session.id&&db.prepare("SELECT 1 FROM ruth_identity_provision WHERE id=1 AND state='pending' AND actor_id=? AND client_id=?").get(ctx.user.id,scope.clientId));
  };
@@ -106,7 +108,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    user:{modelName:'auth_users'}, account:{modelName:'auth_accounts',accountLinking:{enabled:true,disableImplicitLinking:true,allowDifferentEmails:false,trustedProviders:[]}},
    session:{modelName:'auth_sessions',cookieCache:{enabled:false},expiresIn:7*86400},
    verification:{modelName:'auth_verifications',storeIdentifier:'hashed'},
-   advanced:{cookiePrefix:COOKIE_PREFIX,useSecureCookies:STAGING},
+   advanced:{cookiePrefix:COOKIE_PREFIX,useSecureCookies:DEPLOYED},
    rateLimit:{enabled:true,storage:'memory',window:60,max:300,customRules:{'/sign-in/email':{window:60,max:20},'/sign-in/social':{window:60,max:20}}},
    emailAndPassword:{enabled:true,requireEmailVerification:true,autoSignIn:false,minPasswordLength:8,maxPasswordLength:128,
      revokeSessionsOnPasswordReset:true,resetPasswordTokenExpiresIn:1200,
@@ -115,7 +117,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    emailVerification:{sendOnSignUp:true,autoSignInAfterVerification:false,expiresIn:1200,
      sendVerificationEmail:async({user,url})=>send('verification',user,url)},
    plugins:[
-     twoFactor({issuer:'Marizverso Local',skipVerificationOnEnable:false,allowPasswordless:false,accountLockout:{enabled:true},schema:{twoFactor:{modelName:'auth_two_factor'}}}),
+     twoFactor({issuer:PRODUCTION?'Marizverso':'Marizverso Local',skipVerificationOnEnable:false,allowPasswordless:false,accountLockout:{enabled:true},schema:{twoFactor:{modelName:'auth_two_factor'}}}),
      jwt({jwks:{keyPairConfig:{alg:'RS256'}},schema:{jwks:{modelName:'local_jwks'}}}),
      oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');return {}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');if(!resources?.includes(ruthIdentityResource)&&!resources?.includes(ruthWalletResource))return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return {identity_revision:revision}}})
    ],
@@ -152,39 +154,44 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  migrate(db,'0013-ruth-wallet',readFileSync(join(root,'0008_ruth_wallet.sql'),'utf8'));
  const auth=betterAuth(options);
  // Dedicated first-run QA operator process only; never available from the web entrypoint.
- function beginInitialQaAdminSetup(){
-   if(!bootstrap||!STAGING)return {ok:false};
+ let setupEmail=null;
+ function beginInitialQaAdminSetup(email){
+   if(!bootstrap||!DEPLOYED)return {ok:false};
+   // Production (S-408): the operator types the real admin address; staging keeps the fixed QA fixture.
+   const target=PRODUCTION?String(email??'').trim().toLowerCase():'qa-admin@example.invalid';
+   if(PRODUCTION&&!realRecipient(target))return {ok:false};
    return db.transaction(()=>{
      if(db.prepare('SELECT 1 FROM initial_qa_admin_setup').get()||db.prepare('SELECT 1 FROM site_users').get()||db.prepare('SELECT 1 FROM site_role_grants').get()||db.prepare('SELECT 1 FROM ruth_identity_provision').get())return {ok:false};
      db.prepare("INSERT INTO initial_qa_admin_setup VALUES(1,'pending',?,NULL,NULL)").run(Date.now());
-     return {ok:true,email:'qa-admin@example.invalid'};
+     setupEmail=target;
+     return {ok:true,email:target};
    }).immediate();
  }
  async function completeInitialQaAdminSetup(headers){
-   if(!bootstrap||!STAGING)return {ok:false};
+   if(!bootstrap||!DEPLOYED||!setupEmail)return {ok:false};
    const actor=await auth.api.getSession({headers:new Headers(headers)});
    const u=actor?.user,s=actor?.session;
-   if(!u?.id||!s?.id||u.email!=='qa-admin@example.invalid'||!u.emailVerified||!u.twoFactorEnabled)return {ok:false};
+   if(!u?.id||!s?.id||u.email!==setupEmail||!u.emailVerified||!u.twoFactorEnabled)return {ok:false};
    return db.transaction(()=>{
      const setup=db.prepare("SELECT state FROM initial_qa_admin_setup WHERE id=1").get();
      if(setup?.state!=='pending'||db.prepare('SELECT COUNT(*) AS n FROM site_users').get().n!==1||!verifiedIdentity(u.id)||db.prepare('SELECT 1 FROM site_role_grants').get()||!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(u.id,s.id))return {ok:false};
      const now=Date.now();
      db.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run(randomUUID(),u.id,'admin',null,now);
      db.prepare("UPDATE initial_qa_admin_setup SET state='completed',completed_at=?,user_id=? WHERE id=1").run(now,u.id);
-     db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),u.id,'qa.initial_admin.setup','account',u.id,now,randomUUID(),'accepted');
+     db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),u.id,PRODUCTION?'initial_admin.setup':'qa.initial_admin.setup','account',u.id,now,randomUUID(),'accepted');
      return {ok:true};
    }).immediate();
  }
  // Server-only fixed provisioning. No public route, no arbitrary caller-defined redirect or scopes.
  async function ruthProvisionStatus(headers){
-   if(!STAGING)return {ok:false};
+   if(!DEPLOYED)return {ok:false};
    const actor=await auth.api.getSession({headers:new Headers(headers)});
    if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false};
    const row=db.prepare('SELECT state FROM ruth_identity_provision WHERE id=1').get();
    return {ok:true,state:row?.state??'not_started'};
  }
  async function provisionRuthIdentity(headers){
-   if(!STAGING) return {ok:false,status:'staging_required'};
+   if(!DEPLOYED) return {ok:false,status:'staging_required'};
    const h=new Headers(headers);
    const actor=await auth.api.getSession({headers:h});
    if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false,status:'unavailable'};
@@ -194,7 +201,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    try{
      const resource=await auth.api.adminCreateOAuthResource({headers:h,body:{identifier:ruthIdentityResource,name:'Ruth identity only',allowedScopes:ruthScopes,signingAlgorithm:'RS256',accessTokenTtl:900}});
      if(resource.identifier!==ruthIdentityResource)throw Error('Provisioning unavailable');
-     const client=await auth.api.adminCreateOAuthClient({headers:h,body:{client_name:'Ruth identity - staging',application_type:'web',redirect_uris:[RUTH_ORIGIN+'/api/auth/federation/callback'],scope:ruthScopes.join(' '),grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
+     const client=await auth.api.adminCreateOAuthClient({headers:h,body:{client_name:PRODUCTION?'Ruth identity':'Ruth identity - staging',application_type:'web',redirect_uris:[RUTH_ORIGIN+'/api/auth/federation/callback'],scope:ruthScopes.join(' '),grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
      if(typeof client.client_id!=='string'||typeof client.client_secret!=='string')throw Error('Provisioning unavailable');
      clientId=client.client_id;
      const linked=await auth.api.adminLinkClientResource({headers:h,params:{identifier:ruthIdentityResource,client_id:clientId}});
@@ -211,7 +218,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  }
  // Rotate only the fixed, already-provisioned staging client, via the official provider API.
  async function rotateRuthIdentity(headers){
-   if(!STAGING)return {ok:false,status:'staging_required'};
+   if(!DEPLOYED)return {ok:false,status:'staging_required'};
    const h=new Headers(headers),actor=await auth.api.getSession({headers:h});
    if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false,status:'unavailable'};
    const row=db.prepare("SELECT client_id,resource FROM ruth_identity_provision WHERE id=1 AND state='completed' AND actor_id=?").get(actor.user.id);
@@ -233,7 +240,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  }
  // B-002: wallet-mode Ruth client, Central-only introspection client and Ruth projector secret.
  // One-time delivery to an MFA admin; the introspection secret never leaves the Central.
- const walletAllowed=()=>STAGING||qa===true;
+ const walletAllowed=()=>DEPLOYED||qa===true;
  async function ruthWalletStatus(headers){
    if(!walletAllowed())return {ok:false};
    const actor=await auth.api.getSession({headers:new Headers(headers)});
@@ -319,7 +326,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   if(request.method==='POST'){
    if(request.headers.get('origin')!==ORIGIN)return reply({ok:false},400);
    let input;try{input=await request.clone().json()}catch{return reply({ok:false,message:'Confira os campos.'},400)}
-   if(['signup','signin','resend','recovery'].includes(action)&&!allowedEmail(input.email))return reply({ok:false,message:'Use uma conta fictícia example.invalid.'},400);
+   if(['signup','signin','resend','recovery'].includes(action)&&!allowedEmail(input.email))return reply({ok:false,message:PRODUCTION?'Confira o e-mail digitado.':'Use uma conta fictícia example.invalid.'},400);
    if(action==='social'){
      if(!integ.google||input.provider!=='google'||input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
      const locale=input.locale==='en'?'/en':'';
