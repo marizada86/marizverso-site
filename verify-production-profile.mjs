@@ -56,6 +56,23 @@ try{
  ck(home.status===0&&hv.b.includes('Bem-vindo ao Marizverso')&&!/homologa|testing environment|fict/i.test(hv.b),'production home has no testing wording');
  const site=readFileSync(join(root,'site.mjs'),'utf8');
  ck(site.includes("LAB_NOTICE?'attachment; filename=\"ruth-qa-client.json\"':'attachment; filename=\"ruth-client.json\"'")&&site.includes("L('Cliente Ruth','Ruth client')"),'Ruth client provisioning uses production wording');
+ clean();
+ // B-005 rc4: anonymous routes free of testing wording; demo-only routes absent in production.
+ const paths=['/','/en','/jogos','/acervo','/apps','/roblox','/sistemas','/historias','/contos','/hqs','/hqs/nottgard/','/hqs/nottgard/prologo-r3','/apoiar','/privacidade','/carteira','/caixa-local','/conta','/conta?registered=1','/conta?sent=1','/conta/seguranca-mfa','/conta/mfa-desafio','/conta/entrar-oidc','/conta/ruth-identidade','/conta/equipe-papeis','/redefinir','/nao-existe'];
+ const crawl=run(`const s=await import('./site.mjs');const out=[];for(const p of ${JSON.stringify(paths)}){const v=await s.handle(new Request('https://marizverso.com'+p,{headers:{host:'marizverso.com'}}),{viewOnly:true});out.push({p,x:(v.title??'')+' '+(v.body??'')})}
+  const g=async p=>{const r=await s.handle(new Request('https://marizverso.com'+p,{headers:{host:'marizverso.com'}}));return {p,s:r.status,l:r.headers.get('location')}};
+  console.log(JSON.stringify({out,extra:[await g('/ruth'),await g('/ranking'),await g('/caixa-local')]}))`,{...baseEnv,MZ_MAIL_FILE:mail});
+ ck(crawl.status===0,'anonymous production crawl runs ('+(crawl.stderr||'').slice(0,160)+')');
+ const cw=JSON.parse(crawl.stdout.trim().split('\n').pop());
+ const leaks=cw.out.filter(v=>/homologa|fict[ií]|testing environment|example\.invalid|candidato|demonstra|simula[çc]|caixa local|local mailbox|pr[ée]via local|local candidate|banco local|fluxo local|staging|fictional/i.test(v.x)).map(v=>v.p);
+ ck(cw.out.length===paths.length&&leaks.length===0,'anonymous production pages have no testing wording ('+leaks.join(',')+')');
+ const [ruthR,rankR,boxR]=cw.extra;
+ ck(ruthR.s===303&&ruthR.l==='https://ruth.marizverso.com/','local Ruth demonstration redirects to the real Ruth');
+ ck(rankR.s===404&&boxR.s===404,'ranking and test mailbox do not exist in production');
+ ck(!site.includes('E-mail fictício')&&site.includes("input('email','E-mail','email')"),'OIDC sign-in asks for a real e-mail');
+ ck(site.includes("(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))"),'team area Ruth link without staging label');
+ ck(site.includes("(!LAB_NOTICE?'':'<section><h2>'+L('Catálogo demonstrativo'")&&site.includes("else if(path==='/actions/acquire'&&LAB_NOTICE){"),'demonstration catalog hidden and not purchasable in production');
+ ck(!/candidato local|local candidate/.test(site),'no local-candidate wording in logged-in pages');
  console.log(JSON.stringify({result:'PASS',checks:checks.length,list:checks}));
 }catch(e){console.error(JSON.stringify({result:'FAIL',after:checks.at(-1),error:e.message}));process.exitCode=1}
 finally{clean();rmSync(tmp,{recursive:true,force:true})}

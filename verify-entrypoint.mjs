@@ -49,7 +49,7 @@ try{
  const refs=['capa.png',...content.roblox.models.map(x=>x[0]),...content.roblox.copy.pt.entries.map(x=>x[0])];
  for(const rel of refs){const response=await get('/roblox-assets/'+rel);const got=Buffer.from(await response.arrayBuffer());ck(response.ok&&createHash('sha256').update(got).digest('hex')===createHash('sha256').update(readFileSync(join(root,'public','roblox-assets',rel))).digest('hex'),'asset match '+rel)}
  for(const path of ['/historias/lucas-e-pampas/','/contos/lucas-e-pampas/','/en/historias/lucas-e-pampas/','/sistemas/a-vontade-do-fogo/','/en/sistemas/a-vontade-do-fogo/','/hqs/nottgard/','/en/hqs/nottgard/','/modelagens-3d/kayron/'])ck((await get(path)).ok,'deep route '+path);
- const chapter=content.chapters[0].slug;ck((await(await get('/hqs/nottgard/'+chapter+'/')).text()).includes('leitor completo ainda não foi migrado'),'HQ reader limitation disclosed');
+ const chapter=content.chapters[0].slug;ck((await(await get('/hqs/nottgard/'+chapter+'/')).text()).includes('leitor completo deste capítulo chega em breve'),'HQ reader limitation disclosed');
  ck((await(await get('/historias/lucas-e-pampas/?pov=lucas')).text()).includes('class="story"'),'local story reader');
 
 

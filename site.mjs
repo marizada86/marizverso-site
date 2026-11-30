@@ -2,7 +2,7 @@ import {content} from './public-content.mjs';
 import {page} from './layout.mjs';
 import {privacyPage} from './privacy-page.mjs';
 import {createAccountLab,ORIGIN} from './domain/account-lab.mjs';
-import {DEPLOYED,LAB_NOTICE} from './runtime-config.mjs';
+import {DEPLOYED,LAB_NOTICE,RUTH_ORIGIN} from './runtime-config.mjs';
 import {createWalletLab} from './domain/wallet-lab.mjs';
 import {createRuthLab} from './domain/ruth-lab.mjs';
 import {createPlaytestLab} from './domain/playtest-lab.mjs';
@@ -101,7 +101,7 @@ export async function handle(req,{viewOnly=false}={}){
   }
   else if(path==='/actions/signout'){out=await authCall('/sign-out',{});if(out.ok)return go('/conta',out);}
   else if(path==='/actions/profile'){out=await authCall('/update-user',{name:data.name});if(out.ok)return go('/conta',out);}
-  else if(path==='/actions/acquire'){const v=await wallet.acquire(headers,data.product,randomUUID(),data.campaignName);if(v.ok)return go('/carteira');}
+  else if(path==='/actions/acquire'&&LAB_NOTICE){const v=await wallet.acquire(headers,data.product,randomUUID(),data.campaignName);if(v.ok)return go('/carteira');}
   else if(path==='/actions/ruth-identity-provision'||path==='/actions/ruth-identity-rotate'){
    if(!DEPLOYED||!me||data.confirm!=='yes')return render('Identidade Ruth','<p>Operação indisponível.</p>',403);
    const result=path==='/actions/ruth-identity-rotate'?await lab.rotateRuthIdentity(headers):await lab.provisionRuthIdentity(headers);
@@ -138,10 +138,10 @@ export async function handle(req,{viewOnly=false}={}){
   else if(path==='/actions/sheet'){const v=await ruth.createSheet(headers,data.campaign,data.name,{level:1,hp:10,notes:''});if(v.ok)return go('/ruth');}
   else if(path==='/actions/alias'){const v=await rank.preference(headers,data.alias,data.consent==='yes');if(v.ok)return go('/conta');}
   if(tab)return authError('continue');
-  return render('Operação indisponível','<p>Confira os dados, sessão e requisitos do fluxo local.</p><a href="'+target+'">Voltar</a>',400);
+  return render('Operação indisponível','<p>Confira os dados e tente novamente.</p><a href="'+target+'">Voltar</a>',400);
  }
  if(req.method!=='GET')return json({ok:false},405);
- const requireAccount=()=>'<p>'+L('Entre com uma conta fictícia confirmada para continuar.','Sign in with a verified test account to continue.')+'</p><a href="/conta">'+L('Minha Conta','My Account')+'</a>';
+ const requireAccount=()=>'<p>'+L('Entre na sua conta para continuar.','Sign in to your account to continue.')+'</p><a href="/conta">'+L('Minha Conta','My Account')+'</a>';
  if(path==='/conta/ruth-identidade'){
   const s=await lab.ruthProvisionStatus(headers);
   if(!s.ok)return render(L('Identidade Ruth','Ruth identity'),'<p>'+(LAB_NOTICE?L('Área reservada à administração de homologação.','Reserved for authorized staging administration.'):L('Área reservada à administração.','Reserved for administrators.'))+'</p>',403);
@@ -179,7 +179,7 @@ export async function handle(req,{viewOnly=false}={}){
  if(path==='/conta/entrar-oidc'||path==='/conta/autorizar-oidc'){
   const raw=url.search.slice(1),client=lab.protocolInfo(raw);
   if(!client)return render('Identidade Marizverso','<section><p>Nenhum cliente autorizado correspondente. Inicie pelo aplicativo.</p><a href="/conta">Minha Conta</a></section>');
-  if(path==='/conta/entrar-oidc')return render('Entrar com Marizverso','<section class="auth-card"><h2>'+e(client.name)+'</h2><p>Use somente uma conta central confirmada.</p>'+form('/actions/oidc-signin',hidden('oauth_query',raw)+input('email','E-mail fictício','email')+input('password','Senha','password','minlength="8" maxlength="128"'),'Entrar')+'</section>');
+  if(path==='/conta/entrar-oidc')return render('Entrar com Marizverso','<section class="auth-card"><h2>'+e(client.name)+'</h2><p>Entre com a sua conta Marizverso.</p>'+form('/actions/oidc-signin',hidden('oauth_query',raw)+input('email','E-mail','email')+input('password','Senha','password','minlength="8" maxlength="128"'),'Entrar')+'</section>');
   if(!me)return render('Identidade Marizverso','<p>Entre primeiro na sua conta central e inicie novamente pelo aplicativo.</p>');
   const fields=hidden('oauth_query',raw);
   return render('Autorizar aplicativo','<section class="auth-card"><h2>'+e(client.name)+'</h2><p>O aplicativo solicita identificação com a conta Marizverso. A autorização será validada pelo provedor oficial.</p>'+form('/actions/oidc-consent',fields+hidden('decision','accept'),'Continuar')+form('/actions/oidc-consent',fields+hidden('decision','decline'),'Cancelar')+'</section>');
@@ -242,10 +242,11 @@ export async function handle(req,{viewOnly=false}={}){
    carteira:'<section><h2>'+L('Carteira','Wallet')+'</h2><p class="balance-large">'+marizetes(balance)+'</p><p>'+L('Marizetes são a moeda do Marizverso, usada em conteúdos e apps como o Ruth. Não há transferência nem saque.','Marizetes are the Marizverso currency, used for content and apps such as Ruth. No transfers or withdrawals.')+'</p><a class="button primary" href="/carteira">'+L('Ver histórico e catálogo','View history and catalog')+'</a></section>',
    playtest:'<section><h2>Playtest</h2><p>'+L('O programa Playtest dá acesso antecipado aos jogos do Marizverso em troca de relatos sobre o que você jogou.','The Playtest program gives early access to Marizverso games in exchange for reports on what you played.')+'</p><p>'+L('Situação','Status')+': <strong>'+e(ptLabel)+'</strong></p>'+(program?.canRequest?form('/actions/apply','<label class="check"><input type="checkbox" name="accept" value="yes" required> '+L('Aceito as regras do programa.','I accept the program rules.')+'</label>',L('Solicitar participação','Apply')):'')+(program?.state==='approved'?'<a class="button primary" href="/playtest">'+L('Acessar área Playtest','Open Playtest area')+'</a>':'')+'</section>',
    privacidade:'<section><h2>'+L('Placar público','Public leaderboard')+'</h2><p>'+(alias?L('Você aparece no placar público como ','You appear on the public leaderboard as ')+'<strong>'+e(alias)+'</strong>.':L('Você não aparece no placar público.','You do not appear on the public leaderboard.'))+'</p><p class="muted">'+L('Só o pseudônimo e a pontuação são públicos; seu nome e e-mail nunca aparecem.','Only the alias and score are public; your name and email never appear.')+'</p>'+form('/actions/alias',input('alias',L('Pseudônimo','Alias'),'text',alias?'value="'+e(alias)+'"':'')+'<label class="check"><input type="checkbox" name="consent" value="yes"'+(alias?' checked':'')+'> '+L('Aceito aparecer no placar público','I agree to appear publicly')+'</label>',L('Salvar preferência','Save preference'))+'</section>',
-   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest','Review Playtest applications')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+L('Identidade Ruth (homologação)','Ruth identity (staging)')+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
+   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest','Review Playtest applications')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
   };
   return render(L('Minha Conta','My Account'),staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
  }
+ if(path==='/caixa-local'&&!LAB_NOTICE)return render(L('Página não encontrada','Page not found'),'<p>'+L('A página que você procurou não existe.','The page you are looking for does not exist.')+'</p>',404);
  if(path==='/caixa-local'&&DEPLOYED)return render(L('Caixa de teste','Test mailbox'),'<p>'+L('Entrega de teste reservada ao operador autorizado; não há caixa pública em homologação.','Test delivery is reserved for the authorized operator; no public staging mailbox.')+'</p>',403);
  if(path==='/caixa-local')return render(L('Caixa de teste local','Local test mailbox'),'<p>'+L('Somente mensagens fictícias desta execução. Nunca use e-mail real.','Only fictional messages in this session. Never use real email.')+'</p>'+list(lab.inbox.filter(x=>['verification','reset'].includes(x.kind)),x=>e(x.recipient)+' · <a href="'+e(x.url)+'">'+(x.kind==='reset'?L('Redefinir senha','Reset password'):L('Confirmar conta de teste','Verify test account'))+'</a>'));
  if(path==='/redefinir'){const token=url.searchParams.get('token');return render(L('Redefinir senha','Reset password'),token?'<section class="auth-card">'+form('/actions/reset',hidden('token',token)+input('password',L('Nova senha','New password'),'password','minlength="8" maxlength="128"'),L('Redefinir','Reset'))+'</section>':'<p>'+L('Solicite novo link pela Minha Conta.','Request a new link from My Account.')+'</p>');}
@@ -257,25 +258,27 @@ export async function handle(req,{viewOnly=false}={}){
  if(path==='/carteira'){
   if(!me)return render(L('Carteira','Wallet'),requireAccount());
   const catalog=await wallet.catalog(headers);
-  return render(L('Carteira','Wallet'),'<section><h2><img class="coin" src="/marizete-oficial.png" alt=""> '+e(balance)+' Marizetes</h2><p>'+L('Sem transferência ou saque.','No transfers or withdrawals.')+'</p><h3>'+L('Histórico','History')+'</h3>'+list(summary.history,x=>e(x.delta)+' · '+e(x.source))+'<h3>'+L('Pedidos','Orders')+'</h3>'+list(summary.payments,x=>'R$ '+e(x.amount_minor/100)+' · '+e(x.status))+'</section><section><h2>'+L('Catálogo demonstrativo','Demonstration catalog')+'</h2>'+list(catalog.rows,x=>e(x.name)+' · '+e(x.price_units)+' MZ '+(x.owned?'— '+L('adquirido','owned'):form('/actions/acquire',hidden('product',x.id)+(x.kind==='campaign'?input('campaignName',L('Nome da campanha','Campaign name')):''),L('Adquirir','Acquire'))))+'</section>');
+  return render(L('Carteira','Wallet'),'<section><h2><img class="coin" src="/marizete-oficial.png" alt=""> '+e(balance)+' Marizetes</h2><p>'+L('Sem transferência ou saque.','No transfers or withdrawals.')+'</p><h3>'+L('Histórico','History')+'</h3>'+list(summary.history,x=>e(x.delta)+' · '+e(x.source))+'<h3>'+L('Pedidos','Orders')+'</h3>'+list(summary.payments,x=>'R$ '+e(x.amount_minor/100)+' · '+e(x.status))+'</section>'+(!LAB_NOTICE?'':'<section><h2>'+L('Catálogo demonstrativo','Demonstration catalog')+'</h2>'+list(catalog.rows,x=>e(x.name)+' · '+e(x.price_units)+' MZ '+(x.owned?'— '+L('adquirido','owned'):form('/actions/acquire',hidden('product',x.id)+(x.kind==='campaign'?input('campaignName',L('Nome da campanha','Campaign name')):''),L('Adquirir','Acquire'))))+'</section>'));
  }
  if(path==='/conta/playtest-revisao'){
   const en=lang==='en',L=(pt,eng)=>en?eng:pt;
   if(!review?.ok)return render('Playtest','<p>'+L('Área reservada à equipe autorizada.','Area reserved for authorized staff.')+'</p>',403);
   const decision=(row,next,reason,label)=>form('/actions/staff-decision',hidden('application',row.id)+hidden('decision',next)+hidden('reason',reason),label);
-  return render(L('Revisão Playtest','Playtest review'),'<section><p>'+L('Fila local de solicitações. Cada decisão é registrada.','Local application queue. Each decision is recorded.')+'</p>'+list(review.rows,row=>'<strong>'+e(row.name)+'</strong> · '+e(row.status)+(row.status==='pending'?decision(row,'approved','requirements_met',L('Aprovar','Approve'))+decision(row,'rejected','requirements_not_met',L('Recusar','Decline')):row.status==='approved'?decision(row,'revoked','participation_ended',L('Revogar','Revoke')):''))+'</section>');
+  return render(L('Revisão Playtest','Playtest review'),'<section><p>'+L('Fila de solicitações. Cada decisão é registrada.','Application queue. Each decision is recorded.')+'</p>'+list(review.rows,row=>'<strong>'+e(row.name)+'</strong> · '+e(row.status)+(row.status==='pending'?decision(row,'approved','requirements_met',L('Aprovar','Approve'))+decision(row,'rejected','requirements_not_met',L('Recusar','Decline')):row.status==='approved'?decision(row,'revoked','participation_ended',L('Revogar','Revoke')):''))+'</section>');
  }
  if(path==='/playtest'){
   const en=lang==='en',L=(pt,eng)=>en?eng:pt;
   if(program?.state!=='approved')return render('Playtest','<p>'+L('Área exclusiva para contas aprovadas. Acompanhe sua solicitação em Minha Conta.','Only approved accounts can use this area. Follow your application in My Account.')+'</p><a href="'+(en?'/en':'')+'/conta">'+L('Minha Conta','My Account')+'</a>');
-  return render('Playtest','<section class="launcher-card"><h2>Marizverso Launcher</h2><p>'+L('Acesso aprovado. Instale o Launcher para Windows e entre com sua conta central.','Access approved. Install the Windows Launcher and sign in with your central account.')+'</p><ol><li>'+L('Baixe a versão autorizada quando estiver disponível.','Download the authorized version when available.')+'</li><li>'+L('Instale no PC e entre com sua conta.','Install on your PC and sign in.')+'</li></ol><p>'+L('Instalador indisponível neste candidato local.','Installer unavailable in this local candidate.')+'</p><button disabled>'+L('Download indisponível','Download unavailable')+'</button></section>');
+  return render('Playtest','<section class="launcher-card"><h2>Marizverso Launcher</h2><p>'+L('Acesso aprovado. Instale o Launcher para Windows e entre com sua conta central.','Access approved. Install the Windows Launcher and sign in with your central account.')+'</p><ol><li>'+L('Baixe a versão autorizada quando estiver disponível.','Download the authorized version when available.')+'</li><li>'+L('Instale no PC e entre com sua conta.','Install on your PC and sign in.')+'</li></ol><p>'+L('O instalador ainda não está disponível.','The installer is not available yet.')+'</p><button disabled>'+L('Download indisponível','Download unavailable')+'</button></section>');
  }
  if(path==='/jogos')return render('Jogos','<section><h2>Abyss Megadungeon</h2><p>PC • catálogo público. Links de download e compra externos desligados neste candidato.</p><h2>Nottcard</h2><p>PC • catálogo público.</p></section>');
+ if(!LAB_NOTICE&&path==='/ranking')return render(L('Página não encontrada','Page not found'),'<p>'+L('A página que você procurou não existe.','The page you are looking for does not exist.')+'</p>',404);
  if(path==='/ranking')return render('Rank geral','<section><p>Sem resultados reais neste banco local. Estatísticas e compatibilidade de builds dependem de homologação.</p></section>');
+ if(!LAB_NOTICE&&path==='/ruth')return redirect(RUTH_ORIGIN+'/');
  if(path==='/ruth'){
   if(!me)return render(L('Ruth — demonstração local','Ruth — local demonstration'),'<section><h2>Ruth</h2><p>'+L('Simulação local separada; não é o aplicativo oficial.','Separate local simulation; not the official app.')+'</p><p>'+L('Organize campanhas, jogadores e fichas de RPG em um só lugar.','Organize campaigns, players and RPG character sheets in one place.')+'</p>'+requireAccount()+'</section>');
   const campaigns=await ruth.campaigns(headers),invitations=await ruth.invitations(headers);
   return render(L('Ruth — demonstração local','Ruth — local demonstration'),'<section><p>'+L('Simulação local separada; compras e preços de teste não representam a Ruth oficial.','Separate local simulation; test purchases and prices do not represent the official Ruth app.')+'</p><h2>Campanhas</h2><a href="/carteira">Adquirir campanha de exemplo</a>'+list(campaigns.rows,x=>e(x.name)+' · '+e(x.role)+form('/actions/sheet',hidden('campaign',x.id)+input('name','Nome da ficha'),'Criar ficha')+(x.role==='owner'?form('/actions/invite',hidden('campaign',x.id)+input('userId','Identificador da conta fictícia'),'Convidar') : ''))+'<h3>Convites</h3>'+list(invitations.rows,x=>e(x.id)+form('/actions/accept',hidden('invite',x.id),'Aceitar'))+'</section>');
  }
- return render('Página não encontrada','<p>Fora do escopo do candidato.</p>',404);
+ return render(L('Página não encontrada','Page not found'),'<p>'+(LAB_NOTICE?'Fora do escopo do candidato.':L('A página que você procurou não existe.','The page you are looking for does not exist.'))+'</p>',404);
 }
