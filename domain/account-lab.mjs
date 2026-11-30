@@ -106,7 +106,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    baseURL:ORIGIN,basePath:base,secret:db.prepare('SELECT secret FROM local_auth_secret WHERE id=1').get().secret,
    database:db,logger:{disabled:true},telemetry:{enabled:false},trustedOrigins:[ORIGIN],
    user:{modelName:'auth_users'}, account:{modelName:'auth_accounts',accountLinking:{enabled:true,disableImplicitLinking:true,allowDifferentEmails:false,trustedProviders:[]}},
-   session:{modelName:'auth_sessions',cookieCache:{enabled:false},expiresIn:7*86400},
+   session:{modelName:'auth_sessions',cookieCache:{enabled:false},expiresIn:400*86400,updateAge:86400},
    verification:{modelName:'auth_verifications',storeIdentifier:'hashed'},
    advanced:{cookiePrefix:COOKIE_PREFIX,useSecureCookies:DEPLOYED},
    rateLimit:{enabled:true,storage:'memory',window:60,max:300,customRules:{'/sign-in/email':{window:60,max:20},'/sign-in/social':{window:60,max:20}}},

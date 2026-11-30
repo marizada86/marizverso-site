@@ -38,7 +38,7 @@ const pt=`
 </ul>
 <p>Não vendemos dados, não usamos os seus dados para publicidade nem para treinar inteligência artificial. O uso de informações recebidas das APIs do Google segue a Política de Dados do Usuário dos Serviços de API do Google, incluindo os requisitos de Uso Limitado.</p>
 <h2>Por quanto tempo guardamos</h2>
-<p>Enquanto a conta existir. Sessões expiram em até 7 dias e links enviados por e-mail valem 20 minutos. Se você pedir a exclusão da conta, apagamos os dados em até 30 dias, exceto o que a lei exigir guardar ou registros mínimos de segurança e auditoria.</p>
+<p>Enquanto a conta existir. A sessão continua ativa enquanto você usar (renovada a cada dia de uso e encerrada após 400 dias sem uso ou ao clicar em Sair) e links enviados por e-mail valem 20 minutos. Se você pedir a exclusão da conta, apagamos os dados em até 30 dias, exceto o que a lei exigir guardar ou registros mínimos de segurança e auditoria.</p>
 <h2>Seus direitos</h2>
 <p>Você pode pedir a confirmação de que tratamos seus dados, acesso, correção, anonimização ou eliminação, portabilidade, informação sobre compartilhamento e a revogação de consentimento. O nome exibido pode ser alterado em Minha Conta; para os demais pedidos, escreva para <a href="mailto:${CONTACT}">${CONTACT}</a> a partir do e-mail da conta. Respondemos em até 15 dias. Você também pode procurar a Autoridade Nacional de Proteção de Dados (ANPD).</p>
 <h2>Segurança</h2>
@@ -84,7 +84,7 @@ const en=`
 </ul>
 <p>We do not sell data and do not use it for advertising or to train artificial intelligence. Use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.</p>
 <h2>How long we keep it</h2>
-<p>For as long as the account exists. Sessions expire within 7 days and emailed links are valid for 20 minutes. If you ask us to delete your account, we erase the data within 30 days, except what the law requires us to keep or minimal security and audit records.</p>
+<p>For as long as the account exists. Sessions stay active while you use them (renewed on each day of use, ending after 400 days without use or when you sign out) and emailed links are valid for 20 minutes. If you ask us to delete your account, we erase the data within 30 days, except what the law requires us to keep or minimal security and audit records.</p>
 <h2>Your rights</h2>
 <p>You may request confirmation of processing, access, correction, anonymization or deletion, portability, information about sharing and withdrawal of consent. You can change your display name in My Account; for other requests, write to <a href="mailto:${CONTACT}">${CONTACT}</a> from your account email. We reply within 15 days. You may also contact Brazil's data protection authority (ANPD).</p>
 <h2>Security</h2>
