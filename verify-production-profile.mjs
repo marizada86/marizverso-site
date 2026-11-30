@@ -1,6 +1,6 @@
 // B-004 S-404: production runtime profile, offline. Synthetic config files only; never sends mail (no signup to real addresses).
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,writeFileSync,rmSync,existsSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -49,6 +49,13 @@ try{
  clean();
  const g=run(probe,{...baseEnv,MZ_MAIL_FILE:mail,MZ_GOOGLE_OAUTH_FILE:google});
  ck(g.status===0&&JSON.parse(g.stdout.trim().split('\n').pop()).google,'Google on with client file');
+ clean();
+ // B-005 prep: no testing-environment wording leaks into production pages.
+ const home=run("const s=await import('./site.mjs');const v=await s.handle(new Request('https://marizverso.com/',{headers:{host:'marizverso.com'}}),{viewOnly:true});console.log(JSON.stringify({b:v.body,t:v.title}))",{...baseEnv,MZ_MAIL_FILE:mail});
+ const hv=JSON.parse(home.stdout.trim().split('\n').pop());
+ ck(home.status===0&&hv.b.includes('Bem-vindo ao Marizverso')&&!/homologa|testing environment|fict/i.test(hv.b),'production home has no testing wording');
+ const site=readFileSync(join(root,'site.mjs'),'utf8');
+ ck(site.includes("LAB_NOTICE?'attachment; filename=\"ruth-qa-client.json\"':'attachment; filename=\"ruth-client.json\"'")&&site.includes("L('Cliente Ruth','Ruth client')"),'Ruth client provisioning uses production wording');
  console.log(JSON.stringify({result:'PASS',checks:checks.length,list:checks}));
 }catch(e){console.error(JSON.stringify({result:'FAIL',after:checks.at(-1),error:e.message}));process.exitCode=1}
 finally{clean();rmSync(tmp,{recursive:true,force:true})}
