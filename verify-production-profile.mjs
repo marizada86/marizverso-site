@@ -32,6 +32,8 @@ try{
  for(const bad of ['0','-1','1.5','abc','10001'])ck(imp({MZ_WALLET_RESET_AMOUNT:bad}).status!==0,'production refuses weekly reset amount '+bad);
  const wr=run("const c=await import('./runtime-config.mjs');console.log(JSON.stringify({...c.WEEKLY_RESET,now:typeof c.WEEKLY_RESET.now,w:c.DOTA86_WALLET_ENABLED}))",baseEnv);
  ck(JSON.parse(wr.stdout).enabled===false&&JSON.parse(wr.stdout).amount===100&&JSON.parse(wr.stdout).w===false,'weekly renewal and Dota86 wallet are off by default');
+ ck(imp({MZ_WALLET_RESET_FROM:'2026-12-10'}).status===0,'production accepts a Thursday start for the renewal');
+ for(const bad of ['2026-12-09','2026-12-10T00:00','abc'])ck(imp({MZ_WALLET_RESET_FROM:bad}).status!==0,'production refuses renewal start '+bad);
  const cfg=run("const c=await import('./runtime-config.mjs');console.log(JSON.stringify(c))",baseEnv);
  const c=JSON.parse(cfg.stdout);
  ck(c.PRODUCTION&&c.DEPLOYED&&!c.STAGING&&c.ORIGIN==='https://marizverso.com'&&c.RUTH_ORIGIN==='https://ruth.marizverso.com'&&c.COOKIE_PREFIX==='mz'&&c.LAB_NOTICE===false&&c.TEST_SMTP===false,'production constants');

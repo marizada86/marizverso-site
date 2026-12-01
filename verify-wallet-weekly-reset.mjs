@@ -111,6 +111,15 @@ try{
  // --- tokens identify the app (never the request) ---
  const op2=lab.walletClientOf;ck(typeof op2==='function'&&await op2('garbage')===null,'walletClientOf refuses garbage');
 
+ // --- optional start week: nothing before it, normal renewal from it ---
+ clock=iso(2026,11,22,15,0,0);                           // Tuesday 2026-12-22, week 2026-12-17
+ const later=createWeeklyReset(lab,{enabled:true,now:()=>clock,from:'2026-12-24'});
+ ck(later.ensure(d.id)===null&&later.notice(d.id,'site').pending===false&&later.ack(d.id,'site','2026-12-17').ok===false,'before the start week: no renewal, no notice');
+ ck(later.notice(d.id,'site').starts_week==='2026-12-24','notice tells when the renewal starts');
+ clock=iso(2026,11,24,3,0,0);                            // Thursday 2026-12-24 00:00 BRT
+ ck(later.ensure(d.id).applied===true,'from the start week on, the renewal applies normally');
+ for(const bad of ['2026-12-23','2026-12-24T00:00','24/12/2026','x'])ck((()=>{try{createWeeklyReset(lab,{enabled:true,from:bad});return false}catch{return true}})(),'start '+bad+' refused (must be a Thursday date)');
+
  // --- safety: real money is never reset ---
  clock=iso(2026,11,24,15,0,0);                           // week 2026-12-24
  lab.db.prepare("INSERT INTO payment_receipts VALUES (?,?,?,?,?,'BRL','confirmed',?)").run(randomUUID(),c.id,'real-psp','psp-ref-1',500,Date.now());

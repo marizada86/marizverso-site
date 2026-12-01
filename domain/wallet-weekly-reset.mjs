@@ -16,8 +16,12 @@ export function weekOf(t){
  return {week:new Date(startLocal).toISOString().slice(0,10),start,next:start+7*DAY};
 }
 
-export function createWeeklyReset(lab,{enabled=false,amount=100,now=()=>Date.now()}={}){
+// `from` (YYYY-MM-DD, a Thursday): the renewal only applies to weeks starting on or after it. Without it, turning the
+// switch on applies the current week at each account's next access.
+export function createWeeklyReset(lab,{enabled=false,amount=100,now=()=>Date.now(),from=null}={}){
  const db=lab.db;
+ if(from!==null&&!(/^\d{4}-\d{2}-\d{2}$/.test(from)&&new Date(from+'T00:00:00Z').getUTCDay()===4))throw Error('Invalid weekly reset start');
+ const active=()=>from===null||weekOf(now()).week>=from;
  if(!Number.isSafeInteger(amount)||amount<1||amount>10000)throw Error('Invalid weekly reset amount');
  const realPayments=()=>!!db.prepare("SELECT 1 FROM payment_receipts WHERE status IN ('confirmed','refunded') AND provider<>'synthetic-in-process' LIMIT 1").get();
  // Startup refusal: the renewal must never run next to real payments.
@@ -28,7 +32,7 @@ export function createWeeklyReset(lab,{enabled=false,amount=100,now=()=>Date.now
 
  // Idempotent: at most one ledger entry per (user, week), whatever the concurrency or retries.
  function ensure(userId){
-  if(!enabled||typeof userId!=='string')return null;
+  if(!enabled||!active()||typeof userId!=='string')return null;
   const {week}=weekOf(now());
   const done=reset(userId,week);
   if(done)return {week,applied:false,previous:done.previous_balance,balance:done.balance_after};
@@ -52,7 +56,7 @@ export function createWeeklyReset(lab,{enabled=false,amount=100,now=()=>Date.now
  function notice(userId,client){
   if(!RESET_CLIENTS.includes(client))throw Error('Unknown client');
   const {week,next}=weekOf(now()),r=ensure(userId);
-  const base={enabled:!!enabled,pending:false,week,next_reset_at:new Date(next).toISOString(),amount};
+  const base={enabled:!!enabled,pending:false,week,next_reset_at:new Date(next).toISOString(),amount,...(from?{starts_week:from}:{})};
   if(!r)return base;
   const seen=db.prepare('SELECT 1 FROM wallet_reset_notices WHERE user_id=? AND client=? AND week=?').get(userId,client,r.week);
   const earlier=db.prepare('SELECT 1 FROM wallet_weekly_resets WHERE user_id=? AND week<>?').get(userId,r.week);
@@ -63,7 +67,7 @@ export function createWeeklyReset(lab,{enabled=false,amount=100,now=()=>Date.now
  function ack(userId,client,week){
   if(!RESET_CLIENTS.includes(client))throw Error('Unknown client');
   const cur=weekOf(now()).week;
-  if(!enabled||week!==cur||!reset(userId,cur))return {ok:false,code:'not_found'};
+  if(!enabled||!active()||week!==cur||!reset(userId,cur))return {ok:false,code:'not_found'};
   db.prepare('INSERT OR IGNORE INTO wallet_reset_notices VALUES (?,?,?,?)').run(userId,client,cur,now());
   return {ok:true};
  }
