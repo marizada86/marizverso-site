@@ -133,9 +133,13 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
      user:{create:{before:async user=>allowedEmail(user.email)?{data:user}:false}},
      session:{create:{before:async(session,ctx)=>{
        // PLAN-LOGIN-GOOGLE F2: o plugin twoFactor não desafia login social. A sessão do Google de uma conta com MFA é criada
-       // "pendente": sem linha em local_mfa_sessions ela não autentica nada (get-session devolve null e handle() bloqueia
-       // tudo, inclusive o authorize do OIDC) até o TOTP/código de recuperação ser verificado em /two-factor/verify-*.
+       // e marcada "pendente" no hook `after` (local_mfa_pending). Pendente sem linha em local_mfa_sessions não autentica
+       // nada (get-session devolve null e handle() bloqueia tudo, inclusive o authorize do OIDC) até o TOTP/código de
+       // recuperação ser verificado em /two-factor/verify-*. Sessões criadas por senha+TOTP não passam por aqui.
        return {data:session};
+     },after:async(session,ctx)=>{
+       if(ctx?.path?.startsWith('/callback/')&&db.prepare('SELECT 1 FROM auth_users WHERE id=? AND twoFactorEnabled=1').get(session.userId))
+         db.prepare('INSERT OR IGNORE INTO local_mfa_pending VALUES (?,?,?)').run(session.id,session.userId,Date.now());
      }}}
    }
 
@@ -148,6 +152,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  migrate(db,'0008-wallet',readFileSync(join(root,'0007_wallet_lab.sql'),'utf8'));
  migrate(db,'0009-task-selection',"CREATE TABLE fixture_task_selection(session_id TEXT NOT NULL REFERENCES playtest_sessions_new(id),task_id TEXT NOT NULL REFERENCES playtest_tasks(id),progress INTEGER NOT NULL CHECK(progress BETWEEN 0 AND 100),PRIMARY KEY(session_id,task_id)) STRICT");
  migrate(db,'0010-mfa-session-assurance',"CREATE TABLE local_mfa_sessions(session_id TEXT PRIMARY KEY REFERENCES auth_sessions(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,verified_at INTEGER NOT NULL) STRICT");
+ migrate(db,'0017-mfa-pending-social',"CREATE TABLE local_mfa_pending(session_id TEXT PRIMARY KEY REFERENCES auth_sessions(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES auth_users(id) ON DELETE CASCADE,created_at INTEGER NOT NULL) STRICT");
  migrate(db,'0011-ruth-identity-provisioning',`
  CREATE TABLE site_identity_revisions(user_id TEXT PRIMARY KEY REFERENCES site_users(id),revision INTEGER NOT NULL CHECK(revision>=0)) STRICT;
  INSERT INTO site_identity_revisions SELECT id,0 FROM site_users;
@@ -411,18 +416,27 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    return rows.some(row=>JSON.parse(row.redirectUris).some(uri=>new URL(uri).href===redirect.href))?target.href:null;
   }catch{return null}
  }
- const MFA_PENDING_ALLOWED=new Set(['/two-factor/verify-totp','/two-factor/verify-backup-code','/sign-out','/get-session','/callback/google','/sign-in/email','/sign-in/social']);
- // Sessão válida de conta com MFA ativo, sem verificação de segundo fator nesta sessão.
+ // Rotas que um navegador com sessão pendente ainda precisa: desafio, saída, novo login, cadastro, recuperação de senha e
+ // confirmação de e-mail (nenhuma delas usa a sessão para autorizar algo).
+ const MFA_PENDING_ALLOWED=new Set(['/two-factor/verify-totp','/two-factor/verify-backup-code','/sign-out','/get-session','/callback/google','/sign-in/email','/sign-in/social','/sign-up/email','/request-password-reset','/reset-password','/send-verification-email','/verify-email']);
+ const mfaPendingAllowed=relative=>MFA_PENDING_ALLOWED.has(relative)||relative.startsWith('/reset-password/');
+ // Sessão de login social de conta com MFA ainda sem segundo fator verificado. Falha FECHADO: se não der para resolver a
+ // sessão de um pedido que traz cookie, trata como pendente.
  async function mfaPending(headers){
-  const data=await auth.api.getSession({headers:new Headers(headers)}).catch(()=>null);
-  return !!(data?.user?.twoFactorEnabled&&!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id));
+  const h=new Headers(headers);
+  if(!h.get('cookie'))return false;
+  let data;
+  try{data=await auth.api.getSession({headers:h})}catch{return true}
+  if(!data?.session)return false;
+  if(!db.prepare('SELECT 1 FROM local_mfa_pending WHERE session_id=? AND user_id=?').get(data.session.id,data.user.id))return false;
+  return !db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);
  }
  async function handle(request){
   const url=new URL(request.url);
   if(url.origin!==ORIGIN || !url.pathname.startsWith(base+'/'))return reply({ok:false},404);
   const relative=url.pathname.slice(base.length);
   // F2: sessão de conta com MFA sem verificação (login social) só alcança o desafio, a saída e um novo login.
-  if(!MFA_PENDING_ALLOWED.has(relative)){
+  if(!mfaPendingAllowed(relative)){
    const pending=await mfaPending(request.headers);
    if(pending){
     if(request.method==='GET'&&relative==='/oauth2/authorize'){
@@ -470,7 +484,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   if(action==='signup'&&result.ok)return reply(genericSignUp);
   if(action==='recovery'&&result.ok)return reply(genericRecovery);
   if(action==='resend'&&result.ok)return reply(genericVerification);
-  if(action==='session'&&result.ok){const data=await result.json();const enabled=data?.user?.twoFactorEnabled===true;const assurance=enabled&&!!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);if(enabled&&!assurance)return reply(null);return reply(data?.user?{user:{id:data.user.id,name:data.user.name,email:data.user.email,emailVerified:data.user.emailVerified,twoFactorEnabled:enabled,mfaVerified:assurance},session:{expiresAt:data.session.expiresAt}}:null);}
+  if(action==='session'&&result.ok){const data=await result.json();const enabled=data?.user?.twoFactorEnabled===true;const assurance=enabled&&!!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);if(enabled&&!assurance&&db.prepare('SELECT 1 FROM local_mfa_pending WHERE session_id=?').get(data.session.id))return reply(null);return reply(data?.user?{user:{id:data.user.id,name:data.user.name,email:data.user.email,emailVerified:data.user.emailVerified,twoFactorEnabled:enabled,mfaVerified:assurance},session:{expiresAt:data.session.expiresAt}}:null);}
   if(action==='mfa-verify'&&result.ok){
    const headers=new Headers(result.headers);headers.delete('content-length');
    const sessionCookie=(await auth.$context).authCookies.sessionToken.name+'=';

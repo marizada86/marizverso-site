@@ -35,7 +35,7 @@ const GOOGLE_CODES=new Set(['account_not_linked','unable_to_create_user','unable
 function googleCode(raw){return GOOGLE_CODES.has(raw)?raw:'unknown'}
 function googleMessage(code,L,labNotice){
   const base={
-    account_not_linked:L('Já existe uma conta com este e-mail. Entre com e-mail e senha e vincule o Google em Minha Conta → Segurança.','An account with this email already exists. Sign in with email and password and link Google in My Account → Security.'),
+    account_not_linked:L('Já existe uma conta com este e-mail. Entre com e-mail e senha.','An account with this email already exists. Sign in with email and password.'),
     unable_to_create_user:L('Este e-mail não pôde ser cadastrado com o Google.','This email could not be registered with Google.')+(labNotice?L(' Nesta homologação, só endereços liberados podem usar o Google.',' In this staging only allowlisted addresses can use Google.'):''),
     signup_disabled:L('O cadastro com Google não está disponível para este e-mail.','Google sign-up is not available for this email.'),
     unable_to_create_session:L('Não foi possível iniciar a sessão com o Google. Tente novamente ou entre com e-mail e senha.','Could not start the session with Google. Try again or sign in with email and password.'),
