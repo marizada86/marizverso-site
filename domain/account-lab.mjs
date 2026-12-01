@@ -15,16 +15,20 @@ const {betterAuth}=await import(pathToFileURL(require.resolve('better-auth')).hr
 const {getMigrations}=await import(pathToFileURL(require.resolve('better-auth/db/migration')).href);
 const {jwt,twoFactor}=await import(pathToFileURL(require.resolve('better-auth/plugins')).href);
 const {oauthProvider}=await import(pathToFileURL(require.resolve('@better-auth/oauth-provider')).href);
-const oidcScopes=['openid','profile','email','wallet:read','ruth:purchase'];
+const oidcScopes=['openid','profile','email','wallet:read','ruth:purchase','dota86:purchase'];
 const oidcMethods=new Map([['GET /.well-known/openid-configuration',true],['GET /.well-known/oauth-authorization-server',true],['GET /jwks',true],['GET /oauth2/authorize',true],['POST /oauth2/consent',true],['POST /oauth2/token',true],['GET /oauth2/userinfo',true],['POST /oauth2/introspect',true],['POST /oauth2/revoke',true]]);
 
-import {ORIGIN,STAGING,PRODUCTION,DEPLOYED,COOKIE_PREFIX,RUTH_ORIGIN,TEST_SMTP} from '../runtime-config.mjs';
+import {ORIGIN,STAGING,PRODUCTION,DEPLOYED,COOKIE_PREFIX,RUTH_ORIGIN,TEST_SMTP,DOTA86_ORIGIN} from '../runtime-config.mjs';
 import {stagingIntegrations,productionIntegrations,realEmail} from './qa-integrations.mjs';
 const ruthIdentityResource=ORIGIN+'/api/internal/ruth-identity/v1';
 const ruthScopes=['openid','profile','email'];
 // Wallet mode (B-002): Ruth requests a token whose audience is the wallet resource.
 const ruthWalletResource=ORIGIN+'/api/internal/ruth-wallet/v1';
 const ruthWalletScopes=['openid','profile','email','wallet:read','ruth:purchase'];
+// rc6a: Dota86 pede token com audiência no recurso da carteira dele (contrato SPEC-DOTA86-006 §1). As rotas da carteira
+// só chegam na rc6b; até lá o Dota86 roda com DOTA86_WALLET_ENABLED=0 e usa o token só para login e introspecção.
+const dota86WalletResource=ORIGIN+'/api/internal/dota86-wallet/v1';
+const dota86Scopes=['openid','profile','email','wallet:read','dota86:purchase'];
 export {ORIGIN};
 const base='/api/account-auth';
 const fixtureEmail=email=>typeof email==='string' && /^[a-z0-9][a-z0-9._+-]*@example\.invalid$/i.test(email);
@@ -91,6 +95,8 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  };
  const verifiedIdentity=id=>!!db.prepare("SELECT 1 FROM site_users WHERE id=? AND status='active' AND email_verified_at IS NOT NULL").get(id);
  const authorizedAdmin=(user,session)=>!!(user?.id&&session?.id&&user.emailVerified&&user.twoFactorEnabled&&db.prepare("SELECT 1 FROM active_role_grants g JOIN local_mfa_sessions m ON m.user_id=g.user_id WHERE g.user_id=? AND g.role='admin' AND m.session_id=?").get(user.id,session.id));
+ // rc6a: aprovação de playtester vigente (view active_playtesters, DEC-001); ausente = false.
+ const activePlaytester=id=>!!db.prepare('SELECT 1 FROM active_playtesters WHERE user_id=?').get(id);
  const identityRevision=id=>db.prepare('SELECT revision FROM site_identity_revisions WHERE user_id=?').get(id)?.revision;
  const rotationContext=new AsyncLocalStorage();
  const clientPrivilege=async ctx=>{
@@ -119,7 +125,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    plugins:[
      twoFactor({issuer:PRODUCTION?'Marizverso':'Marizverso Local',skipVerificationOnEnable:false,allowPasswordless:false,accountLockout:{enabled:true},schema:{twoFactor:{modelName:'auth_two_factor'}}}),
      jwt({jwks:{keyPairConfig:{alg:'RS256'}},schema:{jwks:{modelName:'local_jwks'}}}),
-     oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');return {}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');if(!resources?.includes(ruthIdentityResource)&&!resources?.includes(ruthWalletResource))return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return {identity_revision:revision}}})
+     oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user,jwt})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');const aud=jwt?.aud;return (Array.isArray(aud)?aud:[aud]).includes(dota86WalletResource)?{marizverso_playtester:activePlaytester(user.id)}:{}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');const dota86=!!resources?.includes(dota86WalletResource);if(!resources?.includes(ruthIdentityResource)&&!resources?.includes(ruthWalletResource)&&!dota86)return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return dota86?{identity_revision:revision,marizverso_playtester:activePlaytester(user.id)}:{identity_revision:revision}}})
    ],
    // B-003: Google only when the staging operator file exists; QA allowlist enforced in databaseHooks.
    socialProviders:integ.google?{google:{clientId:integ.google.clientId,clientSecret:integ.google.clientSecret,prompt:'select_account',disableImplicitSignUp:false}}:{},
@@ -152,6 +158,9 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  CREATE TABLE initial_qa_admin_setup(id INTEGER PRIMARY KEY CHECK(id=1),state TEXT NOT NULL CHECK(state IN ('pending','completed')),started_at INTEGER NOT NULL,completed_at INTEGER,user_id TEXT REFERENCES site_users(id)) STRICT;
  `);
  migrate(db,'0013-ruth-wallet',readFileSync(join(root,'0008_ruth_wallet.sql'),'utf8'));
+ migrate(db,'0014-dota86-identity',`
+ CREATE TABLE dota86_provision(id INTEGER PRIMARY KEY CHECK(id=1),actor_id TEXT NOT NULL REFERENCES site_users(id),state TEXT NOT NULL CHECK(state IN ('pending','completed','review_required')),client_id TEXT,resource TEXT NOT NULL,redirect_uri TEXT NOT NULL,updated_at INTEGER NOT NULL) STRICT;
+ `);
  const auth=betterAuth(options);
  // Dedicated first-run QA operator process only; never available from the web entrypoint.
  let setupEmail=null;
@@ -277,6 +286,41 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
      return {ok:false,status:'review_required'};
    }
  }
+ // rc6a (B-D1): cliente de login do Dota86 (confidencial, PKCE), recurso da carteira do Dota86 e vínculo para a
+ // introspecção pelo próprio cliente (o Dota86 confere a sessão a cada 5 min). Entrega única a um admin com MFA.
+ const dota86Allowed=()=>!!DOTA86_ORIGIN&&(DEPLOYED||qa===true);
+ async function dota86Status(headers){
+   if(!dota86Allowed())return {ok:false};
+   const actor=await auth.api.getSession({headers:new Headers(headers)});
+   if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false};
+   const row=db.prepare('SELECT state,redirect_uri FROM dota86_provision WHERE id=1').get();
+   return {ok:true,state:row?.state??'not_started',redirect:row?.redirect_uri??DOTA86_ORIGIN+'/api/auth/federation/callback'};
+ }
+ async function provisionDota86(headers){
+   if(!dota86Allowed())return {ok:false,status:'unavailable'};
+   const h=new Headers(headers),actor=await auth.api.getSession({headers:h});
+   if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false,status:'unavailable'};
+   if(db.prepare('SELECT 1 FROM dota86_provision WHERE id=1').get())return {ok:false,status:'review_existing'};
+   const redirect=DOTA86_ORIGIN+'/api/auth/federation/callback';
+   db.prepare("INSERT INTO dota86_provision VALUES(1,?,'pending',NULL,?,?,?)").run(actor.user.id,dota86WalletResource,redirect,Date.now());
+   let clientId=null;
+   try{
+     const resource=await auth.api.adminCreateOAuthResource({headers:h,body:{identifier:dota86WalletResource,name:'Dota86 wallet',allowedScopes:dota86Scopes,signingAlgorithm:'RS256',accessTokenTtl:900}});
+     if(resource.identifier!==dota86WalletResource)throw Error('Provisioning unavailable');
+     const client=await auth.api.adminCreateOAuthClient({headers:h,body:{client_name:'Dota86',application_type:'web',redirect_uris:[redirect],scope:dota86Scopes.join(' '),grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
+     if(typeof client.client_id!=='string'||typeof client.client_secret!=='string')throw Error('Provisioning unavailable');
+     clientId=client.client_id;
+     if(!(await auth.api.adminLinkClientResource({headers:h,params:{identifier:dota86WalletResource,client_id:clientId}}))?.linked)throw Error('Provisioning unavailable');
+     db.transaction(()=>{
+       db.prepare("UPDATE dota86_provision SET state='completed',client_id=?,updated_at=? WHERE id=1").run(clientId,Date.now());
+       db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actor.user.id,'dota86.provision','oauth_client',clientId,Date.now(),randomUUID(),'accepted');
+     })();
+     return {ok:true,status:'completed',clientId,clientSecret:client.client_secret,resource:dota86WalletResource,issuer:ORIGIN+base,redirect};
+   }catch{
+     db.prepare("UPDATE dota86_provision SET state='review_required',client_id=?,updated_at=? WHERE id=1").run(clientId,Date.now());
+     return {ok:false,status:'review_required'};
+   }
+ }
  // Resolve the Central user id for a Ruth delegated access token, or null. Fresh DB checks supplement the provider.
  async function ruthWalletDelegated(token,scope){
    const p=db.prepare("SELECT ruth_client_id,introspection_client_id,introspection_secret FROM ruth_wallet_provision WHERE id=1 AND state='completed'").get();
@@ -363,5 +407,5 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
   return result;
  }
- return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
+ return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
 }

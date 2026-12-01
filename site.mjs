@@ -109,6 +109,13 @@ export async function handle(req,{viewOnly=false}={}){
    // One-time response to the authorized operator, never in a page/RSC payload or server log.
    return new Response(JSON.stringify({client_id:result.clientId,client_secret:result.clientSecret,identity_resource:result.resource},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':(LAB_NOTICE?'attachment; filename="ruth-qa-client.json"':'attachment; filename="ruth-client.json"'),'cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   }
+  else if(path==='/actions/dota86-provision'){
+   if(!me||data.confirm!=='yes')return render('Dota86','<p>Operação indisponível.</p>',403);
+   const result=await lab.provisionDota86(headers);
+   if(!result.ok)return render('Dota86','<p>Operação não concluída. Consulte o estado e não repita sem revisão.</p>',400);
+   // Entrega única ao operador autorizado; nunca em página, RSC ou log.
+   return new Response(JSON.stringify({DOTA86_OIDC_ISSUER:result.issuer,DOTA86_OIDC_CLIENT_ID:result.clientId,DOTA86_OIDC_CLIENT_SECRET:result.clientSecret,DOTA86_OIDC_WALLET_RESOURCE:result.resource,DOTA86_OIDC_CALLBACK:result.redirect},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="dota86-client.json"','cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
   else if(path==='/actions/ruth-wallet-provision'){
    if(!me||data.confirm!=='yes')return render('Carteira Ruth','<p>Operação indisponível.</p>',403);
    const result=await lab.provisionRuthWallet(headers);
@@ -148,6 +155,13 @@ export async function handle(req,{viewOnly=false}={}){
   const state={not_started:L('Não provisionado','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionado','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
   const button=s.state==='not_started'?form('/actions/ruth-identity-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+(LAB_NOTICE?L('Confirmo o provisionamento único do cliente Ruth de homologação.','I confirm the one-time Ruth staging client provisioning.'):L('Confirmo o provisionamento único do cliente Ruth.','I confirm the one-time Ruth client provisioning.'))+'</label>',L('Provisionar cliente','Provision client')):s.state==='completed'?form('/actions/ruth-identity-rotate','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo invalidar o segredo anterior e salvar o novo em local seguro.','I confirm invalidating the old secret and storing the replacement securely.')+'</label>',L('Rotacionar segredo','Rotate secret')):'';
   return render(L('Identidade Ruth','Ruth identity'),'<section class="auth-card"><h2>'+(LAB_NOTICE?L('Cliente de homologação','Staging client'):L('Cliente Ruth','Ruth client'))+'</h2><p>'+e(state)+'</p><p>openid · profile · email</p><p>'+L('O segredo é entregue uma única vez. Guarde-o no armazenamento seguro do ambiente de homologação; não compartilhe o arquivo.','The secret is delivered once. Store it in the staging secret store; do not share the file.')+'</p>'+button+'<a href="/conta">'+L('Voltar à conta','Back to account')+'</a></section>');
+ }
+ if(path==='/conta/dota86-cliente'){
+  const s=await lab.dota86Status(headers);
+  if(!s.ok)return render('Dota86','<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
+  const state={not_started:L('Não provisionado','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionado','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
+  const button=s.state==='not_started'?form('/actions/dota86-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo o provisionamento único do cliente Dota86.','I confirm the one-time Dota86 client provisioning.')+'</label>',L('Provisionar cliente','Provision client')):'';
+  return render('Dota86','<section class="auth-card"><h2>'+L('Cliente Dota86','Dota86 client')+'</h2><p>'+e(state)+'</p><p>openid · profile · email · wallet:read · dota86:purchase</p><p>'+L('Retorno: ','Callback: ')+e(s.redirect)+'</p><p>'+L('O segredo é entregue uma única vez, num arquivo. Guarde-o no armazenamento seguro do servidor; não compartilhe o arquivo.','The secret is delivered once, as a file. Store it in the server secret store; do not share the file.')+'</p>'+button+'<a href="/conta">'+L('Voltar à conta','Back to account')+'</a></section>');
  }
  if(path==='/conta/ruth-carteira'){
   const s=await lab.ruthWalletStatus(headers);

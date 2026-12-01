@@ -18,6 +18,11 @@ if(DEPLOYED&&process.env.MZ_LOCAL_WEB_QA)throw Error('Web QA cannot be enabled o
 export const ORIGIN=PRODUCTION?prod:STAGING?stage:loopback;
 export const EXPECTED_HOST=new URL(ORIGIN).host;
 export const RUTH_ORIGIN=PRODUCTION?prodRuth:STAGING?stageRuth:'https://ruth.marizverso.com';
+// rc6a (PLAN-MZ-FECHAMENTO B-D1): cliente de login do Dota86. Produção: só o dota86-dev (D3); laboratório: front Vite local.
+const prodDota86='https://dota86-dev.marizverso.com';
+const configuredDota86=process.env.MZ_DOTA86_ORIGIN;
+if(configuredDota86&&(!DEPLOYED||configuredDota86!==prodDota86))throw Error('Unsupported Dota86 origin');
+export const DOTA86_ORIGIN=DEPLOYED?(configuredDota86||null):'http://127.0.0.1:5173';
 export const COOKIE_PREFIX=PRODUCTION?'mz':STAGING?'mz_staging':'mz_lab';
 
 if(process.env.MZ_TEST_SMTP_ENABLED&&(!STAGING||process.env.MZ_TEST_SMTP_ENABLED!=='1'))throw Error('Test SMTP requires staging profile');
