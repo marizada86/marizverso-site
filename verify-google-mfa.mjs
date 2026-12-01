@@ -64,5 +64,51 @@ try{
  // Sem sessão nenhuma, verify-totp continua sem efeito (não vira atalho de login).
  const anon=await req('/two-factor/verify-totp','POST',{code:await otp.totp(),trustDevice:false});
  ck(!anon.ok,'verify-totp without any session or challenge cookie is refused');
+ // F2b: conta só com Google (sem senha) ativa o autenticador sem senha, com login recente; quem tem senha continua digitando.
+ const gmail='google-only@example.invalid',gpass=randomBytes(8).toString('hex');
+ ck((await req('/sign-up/email','POST',{name:'Gonly',email:gmail,password:gpass,acceptPrivacy:true})).ok,'signup google-only');
+ const gmail1=lab.inbox.findLast(x=>x.recipient===gmail&&x.kind==='verification');
+ ck([200,302,303].includes((await req(gmail1.url)).status),'verification google-only');
+ const gl=await req('/sign-in/email','POST',{email:gmail,password:gpass});ck(gl.ok,'signin google-only');
+ const gcookie=jar(gl);
+ let gme=(await(await req('/get-session','GET',undefined,gcookie)).json()).user;
+ const gid=gme.id;
+ ck(gme.hasPassword===true,'account with password reports hasPassword=true');
+ ck((await req('/two-factor/enable','POST',{method:'totp'},gcookie)).status!==200,'account WITH password cannot enable 2FA without the password');
+ // vira conta só-Google: tira a senha, mantém a sessão
+ lab.db.prepare("UPDATE auth_accounts SET password=NULL WHERE userId=? AND providerId='credential'").run(gid);
+ gme=(await(await req('/get-session','GET',undefined,gcookie)).json()).user;
+ ck(gme.hasPassword===false,'account without password reports hasPassword=false');
+ // sessão antiga (>10 min): recusa e pede novo login
+ const sidG=lab.db.prepare('SELECT id FROM auth_sessions WHERE userId=?').get(gid).id;
+ lab.db.prepare('UPDATE auth_sessions SET createdAt=? WHERE id=?').run(Date.now()-11*60*1000,sidG);
+ const stale=await req('/two-factor/enable','POST',{method:'totp'},gcookie);
+ ck(stale.status===401&&(await stale.json()).code==='reauth_required','passwordless enable refused with an old session');
+ ck(!lab.db.prepare('SELECT 1 FROM auth_two_factor WHERE userId=?').get(gid),'nothing enabled after the refusal');
+ // sessão recente: ativa sem senha, confirma o primeiro código e recebe o aviso
+ lab.db.prepare('UPDATE auth_sessions SET createdAt=? WHERE id=?').run(Date.now()-60*1000,sidG);
+ const ge=await req('/two-factor/enable','POST',{method:'totp'},gcookie);
+ ck(ge.ok,'passwordless enable accepted with a recent session');
+ const gset=await ge.json();ck(typeof gset.totpURI==='string'&&gset.backupCodes.length>0,'authenticator key and backup codes returned');
+ const gotp=createOTP(new TextDecoder().decode(base32.decode(new URL(gset.totpURI).searchParams.get('secret'))));
+ await new Promise(r=>setTimeout(r,11000)); // limitador do Better Auth em /two-factor/*: 3 chamadas por 10 s
+ const gv=await req('/two-factor/verify-totp','POST',{code:await gotp.totp(),trustDevice:false},gcookie);
+ ck(gv.ok,'first authenticator code confirms the enrollment');
+ ck(lab.inbox.some(x=>x.recipient===gmail&&x.kind==='mfa-enabled'),'notice e-mail sent when 2FA is turned on');
+ const gafter=(await(await req('/get-session','GET',undefined,jar(gv)||gcookie)).json()).user;
+ ck(gafter?.twoFactorEnabled===true&&gafter.mfaVerified===true,'enrolled session is assured');
+ // criar senha por e-mail (opcional): o link de recuperação cria a credencial
+ const rp=await req('/request-password-reset','POST',{email:gmail});ck(rp.ok,'password creation e-mail requested');
+ const rmail=lab.inbox.findLast(x=>x.recipient===gmail&&x.kind==='reset');
+ const rtoken=new URL(rmail.url).pathname.split('/').pop();
+ const newPass=randomBytes(8).toString('hex');
+ ck((await req('/reset-password','POST',{token:rtoken,newPassword:newPass})).ok,'password created through the e-mail link');
+ ck(lab.db.prepare("SELECT 1 FROM auth_accounts WHERE userId=? AND providerId='credential' AND COALESCE(password,'')<>''").get(gid),'credential account now has a password');
+ const relog=await req('/sign-in/email','POST',{email:gmail,password:newPass});
+ ck(relog.ok&&(await relog.clone().json()).twoFactorRequired===true,'new password works and still asks for the authenticator');
+ // allowPasswordless não pode abrir rotas do plugin que o laboratório não expõe (desativar, regenerar códigos, ler a chave).
+ for(const route of ['/two-factor/disable','/two-factor/generate-backup-codes','/two-factor/get-totp-uri','/two-factor/view-backup-codes']){
+  const r=await req(route,'POST',{},jar(relog)||gcookie);ck(r.status===404,'route not exposed: '+route+' ('+r.status+')');
+ }
  console.log(JSON.stringify({result:'PASS',checks:checks.length}));
 }catch(error){console.error(JSON.stringify({result:'FAIL',after:checks.at(-1),error:error.message}));process.exitCode=1}

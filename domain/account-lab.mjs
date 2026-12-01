@@ -81,19 +81,23 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(url && new URL(url).origin!==ORIGIN)throw Error('Fixture URL required');
    if(realRecipient(user.email)){
      // Allowlisted operator address in QA: real delivery through Resend.
-     const subject={verification:'Marizverso — confirme seu e-mail',reset:'Marizverso — redefinição de senha','existing-account-notice':'Marizverso — você já tem uma conta'}[kind];
+     const subject={verification:'Marizverso — confirme seu e-mail',reset:'Marizverso — redefinição de senha','existing-account-notice':'Marizverso — você já tem uma conta','mfa-enabled':'Marizverso — verificação em duas etapas ativada'}[kind];
      if(!subject)throw Error('Delivery unavailable');
-     const body={verification:'Para confirmar seu e-mail na conta Marizverso, abra o link abaixo (válido por 20 minutos):',reset:'Para escolher uma nova senha da conta Marizverso, abra o link abaixo (válido por 20 minutos):','existing-account-notice':'Alguém tentou criar uma conta Marizverso com este e-mail, mas ele já está cadastrado. Se foi você, entre ou recupere a senha.'}[kind];
-     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+'\n\nSe você não pediu isso, ignore esta mensagem.'+(STAGING?'\n\nAmbiente de homologação (dev.marizverso.com).':'')});
+     const body={verification:'Para confirmar seu e-mail na conta Marizverso, abra o link abaixo (válido por 20 minutos):',reset:'Para escolher uma nova senha da conta Marizverso, abra o link abaixo (válido por 20 minutos):','existing-account-notice':'Alguém tentou criar uma conta Marizverso com este e-mail, mas ele já está cadastrado. Se foi você, entre ou recupere a senha.','mfa-enabled':'A verificação em duas etapas foi ativada na sua conta Marizverso. Se não foi você, entre em contato com a equipe imediatamente.'}[kind];
+     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+(kind==='mfa-enabled'?'':'\n\nSe você não pediu isso, ignore esta mensagem.')+(STAGING?'\n\nAmbiente de homologação (dev.marizverso.com).':'')});
      return;
    }
    if(smtp){
-     const subject={verification:'Marizverso QA - confirmação',reset:'Marizverso QA - recuperação','existing-account-notice':'Marizverso QA - conta existente'}[kind];
+     const subject={verification:'Marizverso QA - confirmação',reset:'Marizverso QA - recuperação','existing-account-notice':'Marizverso QA - conta existente','mfa-enabled':'Marizverso QA - 2FA ativada'}[kind];
      if(!subject)throw Error('Test delivery unavailable');
      await smtp.sendMail({from:'noreply@example.invalid',to:user.email,subject,text:'Mensagem sintética de homologação. '+(url??'Use o fluxo normal da conta central.')});
    }else inbox.push(Object.freeze({kind,recipient:user.email,url:url??null}));
  };
  const verifiedIdentity=id=>!!db.prepare("SELECT 1 FROM site_users WHERE id=? AND status='active' AND email_verified_at IS NOT NULL").get(id);
+ // PLAN-LOGIN-GOOGLE F2b: conta só com Google (sem senha) ativa o autenticador sem senha, mas só com login recente.
+ // allowPasswordless só dispensa a senha de quem NÃO tem credencial de senha; quem tem senha continua digitando.
+ const PASSWORDLESS_ENABLE_MS=10*60*1000;
+ const hasPassword=id=>!!db.prepare("SELECT 1 FROM auth_accounts WHERE userId=? AND providerId='credential' AND COALESCE(password,'')<>''").get(id);
  const authorizedAdmin=(user,session)=>!!(user?.id&&session?.id&&user.emailVerified&&user.twoFactorEnabled&&db.prepare("SELECT 1 FROM active_role_grants g JOIN local_mfa_sessions m ON m.user_id=g.user_id WHERE g.user_id=? AND g.role='admin' AND m.session_id=?").get(user.id,session.id));
  // rc6a: aprovação de playtester vigente (view active_playtesters, DEC-001); ausente = false.
  const activePlaytester=id=>!!db.prepare('SELECT 1 FROM active_playtesters WHERE user_id=?').get(id);
@@ -123,7 +127,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    emailVerification:{sendOnSignUp:true,autoSignInAfterVerification:false,expiresIn:1200,
      sendVerificationEmail:async({user,url})=>send('verification',user,url)},
    plugins:[
-     twoFactor({issuer:PRODUCTION?'Marizverso':'Marizverso Local',skipVerificationOnEnable:false,allowPasswordless:false,accountLockout:{enabled:true},schema:{twoFactor:{modelName:'auth_two_factor'}}}),
+     twoFactor({issuer:PRODUCTION?'Marizverso':'Marizverso Local',skipVerificationOnEnable:false,allowPasswordless:true,accountLockout:{enabled:true},schema:{twoFactor:{modelName:'auth_two_factor'}}}),
      jwt({jwks:{keyPairConfig:{alg:'RS256'}},schema:{jwks:{modelName:'local_jwks'}}}),
      oauthProvider({loginPage:'/conta/entrar-oidc',consentPage:'/conta/autorizar-oidc',scopes:oidcScopes,grantTypes:['authorization_code'],accessTokenExpiresIn:900,idTokenExpiresIn:900,storeClientSecret:'hashed',storeTokens:'hashed',allowDynamicClientRegistration:false,clientPrivileges:clientPrivilege,resourcePrivileges:resourcePrivilege,validateRedirectUri:(uri,registered)=>registered.includes(uri),customUserInfoClaims:async({user,jwt})=>{if(!verifiedIdentity(user.id))throw Error('Account unavailable');const aud=jwt?.aud;return (Array.isArray(aud)?aud:[aud]).includes(dota86WalletResource)?{marizverso_playtester:activePlaytester(user.id)}:{}},customAccessTokenClaims:async({user,resources})=>{if(!user||!verifiedIdentity(user.id))throw Error('Account unavailable');const dota86=!!resources?.includes(dota86WalletResource);if(!resources?.includes(ruthIdentityResource)&&!resources?.includes(ruthWalletResource)&&!dota86)return {};const revision=identityRevision(user.id);if(!Number.isInteger(revision)||revision<0)throw Error('Identity revision unavailable');return dota86?{identity_revision:revision,marizverso_playtester:activePlaytester(user.id)}:{identity_revision:revision}}})
    ],
@@ -455,6 +459,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   const action=allowed.get(request.method+' '+relative) ?? (request.method==='GET' && relative.startsWith('/reset-password/') ? 'reset-callback' : undefined);
   if(!action)return reply({ok:false,message:'Operação indisponível neste laboratório.'},404);
   // Only ordinary fixture operations; no arbitrary callbacks or provider calls.
+  let mfaWasOff=false;
   if(request.method==='POST'){
    if(request.headers.get('origin')!==ORIGIN)return reply({ok:false},400);
    let input;try{input=await request.clone().json()}catch{return reply({ok:false,message:'Confira os campos.'},400)}
@@ -468,7 +473,10 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
      request=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({provider:'google',callbackURL:resume??ORIGIN+locale+'/conta',errorCallbackURL:input.oauth_query!==undefined?ORIGIN+'/conta/entrar-oidc?'+input.oauth_query+'&err=google':ORIGIN+locale+'/conta?err=google',newUserCallbackURL:resume??ORIGIN+locale+'/conta?welcome=google',disableRedirect:true})});
    }
    if(action==='signup'&&input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
-   if(action==='mfa-enable'){const existing=await auth.api.getSession({headers:request.headers});if(!existing?.user?.emailVerified||!verifiedIdentity(existing.user.id)||existing.user.twoFactorEnabled)return reply({ok:false},400);}
+   if(action==='mfa-enable'){const existing=await auth.api.getSession({headers:request.headers});if(!existing?.user?.emailVerified||!verifiedIdentity(existing.user.id)||existing.user.twoFactorEnabled)return reply({ok:false},400);
+     // Sem senha (só Google): exige login recente, no lugar da senha.
+     if(!hasPassword(existing.user.id)&&Date.now()-new Date(existing.session.createdAt).getTime()>PASSWORDLESS_ENABLE_MS)return reply({ok:false,code:'reauth_required',message:'Entre novamente com o Google e ative em até 10 minutos.'},401);}
+   if(action==='mfa-verify'){const pre=await auth.api.getSession({headers:request.headers}).catch(()=>null);mfaWasOff=!!pre?.user&&!pre.user.twoFactorEnabled;}
    if(action==='mfa-verify'&&input.trustDevice===true)return reply({ok:false},400);
    if(action==='signin'&&input.oauth_query!==undefined&&!protocolInfo(input.oauth_query))return reply({ok:false},400);
    if(action==='profile'&&(!input.name || typeof input.name!=='string' || input.name.trim().length>100 || Object.keys(input).some(k=>k!=='name')))return reply({ok:false,message:'Confira o nome.'},400);
@@ -484,7 +492,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   if(action==='signup'&&result.ok)return reply(genericSignUp);
   if(action==='recovery'&&result.ok)return reply(genericRecovery);
   if(action==='resend'&&result.ok)return reply(genericVerification);
-  if(action==='session'&&result.ok){const data=await result.json();const enabled=data?.user?.twoFactorEnabled===true;const assurance=enabled&&!!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);if(enabled&&!assurance&&db.prepare('SELECT 1 FROM local_mfa_pending WHERE session_id=?').get(data.session.id))return reply(null);return reply(data?.user?{user:{id:data.user.id,name:data.user.name,email:data.user.email,emailVerified:data.user.emailVerified,twoFactorEnabled:enabled,mfaVerified:assurance},session:{expiresAt:data.session.expiresAt}}:null);}
+  if(action==='session'&&result.ok){const data=await result.json();const enabled=data?.user?.twoFactorEnabled===true;const assurance=enabled&&!!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);if(enabled&&!assurance&&db.prepare('SELECT 1 FROM local_mfa_pending WHERE session_id=?').get(data.session.id))return reply(null);return reply(data?.user?{user:{id:data.user.id,name:data.user.name,email:data.user.email,emailVerified:data.user.emailVerified,twoFactorEnabled:enabled,mfaVerified:assurance,hasPassword:hasPassword(data.user.id)},session:{expiresAt:data.session.expiresAt}}:null);}
   if(action==='mfa-verify'&&result.ok){
    const headers=new Headers(result.headers);headers.delete('content-length');
    const sessionCookie=(await auth.$context).authCookies.sessionToken.name+'=';
@@ -494,6 +502,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(!data?.session)return reply({ok:false},400);
    if(!data?.user?.twoFactorEnabled||!verifiedIdentity(data.user.id))return reply({ok:false},400);
    db.prepare('INSERT OR IGNORE INTO local_mfa_sessions VALUES (?,?,?)').run(data.session.id,data.user.id,Date.now());
+   if(mfaWasOff)await send('mfa-enabled',data.user).catch(()=>{});
    return new Response(JSON.stringify({ok:true}),{status:200,headers});
   }
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
