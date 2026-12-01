@@ -23,6 +23,15 @@ const prodDota86='https://dota86-dev.marizverso.com';
 const configuredDota86=process.env.MZ_DOTA86_ORIGIN;
 if(configuredDota86&&(!DEPLOYED||configuredDota86!==prodDota86))throw Error('Unsupported Dota86 origin');
 export const DOTA86_ORIGIN=DEPLOYED?(configuredDota86||null):'http://127.0.0.1:5173';
+// rc6b: Dota86 wallet routes (off by default, D3) and the weekly Marizete renewal while in testing (B-W, D8-D12).
+export const DOTA86_WALLET_ENABLED=process.env.MZ_DOTA86_WALLET_ENABLED==='1';
+if(DOTA86_WALLET_ENABLED&&!DOTA86_ORIGIN)throw Error('Dota86 wallet requires the Dota86 origin');
+const resetAmount=process.env.MZ_WALLET_RESET_AMOUNT===undefined?100:Number(process.env.MZ_WALLET_RESET_AMOUNT);
+if(!Number.isSafeInteger(resetAmount)||resetAmount<1||resetAmount>10000)throw Error('Invalid weekly reset amount');
+// Test clock: never in production (it would let anyone's deployment pretend a Thursday).
+if(process.env.MZ_WALLET_RESET_NOW&&(PRODUCTION||!Number.isFinite(Date.parse(process.env.MZ_WALLET_RESET_NOW))))throw Error('Invalid weekly reset test clock');
+export const WEEKLY_RESET={enabled:process.env.MZ_WALLET_WEEKLY_RESET==='1',amount:resetAmount,
+ now:process.env.MZ_WALLET_RESET_NOW?()=>Date.parse(process.env.MZ_WALLET_RESET_NOW):()=>Date.now()};
 export const COOKIE_PREFIX=PRODUCTION?'mz':STAGING?'mz_staging':'mz_lab';
 
 if(process.env.MZ_TEST_SMTP_ENABLED&&(!STAGING||process.env.MZ_TEST_SMTP_ENABLED!=='1'))throw Error('Test SMTP requires staging profile');

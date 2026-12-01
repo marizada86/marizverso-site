@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 const fail=(message='Operação indisponível ou fora do escopo.')=>({ok:false,message});
 const keyOk=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,80}$/.test(x);
 const ts=()=>Date.now();
-export function createWalletLab(lab){
+export function createWalletLab(lab,{weekly=null}={}){
  const db=lab.db;assertCandidate(db);
  // Illustrative pricing only, never official price or a provider request.
  const seeds=[
@@ -21,7 +21,9 @@ export function createWalletLab(lab){
  async function actor(headers){
   const res=await lab.handle(new Request(ORIGIN+'/api/account-auth/get-session',{headers:new Headers(headers)}));
   if(!res.ok)return null;
-  const who=await res.json();return who?.user?.emailVerified&&identity.get(who.user.id)?who.user.id:null;
+  const who=await res.json(),id=who?.user?.emailVerified&&identity.get(who.user.id)?who.user.id:null;
+  if(id)weekly?.ensure(id);
+  return id;
  }
  function wallet(id,now){db.prepare('INSERT INTO wallet_accounts VALUES (?,?) ON CONFLICT DO NOTHING').run(id,now)}
  function audit(id,action,type,subject,now){db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),id,action,type,subject,now,randomUUID(),'accepted')}

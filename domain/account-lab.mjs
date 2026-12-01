@@ -161,6 +161,8 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  migrate(db,'0014-dota86-identity',`
  CREATE TABLE dota86_provision(id INTEGER PRIMARY KEY CHECK(id=1),actor_id TEXT NOT NULL REFERENCES site_users(id),state TEXT NOT NULL CHECK(state IN ('pending','completed','review_required')),client_id TEXT,resource TEXT NOT NULL,redirect_uri TEXT NOT NULL,updated_at INTEGER NOT NULL) STRICT;
  `);
+ migrate(db,'0015-dota86-wallet',readFileSync(join(root,'0009_dota86_wallet.sql'),'utf8'));
+ migrate(db,'0016-wallet-weekly-reset',readFileSync(join(root,'0010_wallet_weekly_reset.sql'),'utf8'));
  const auth=betterAuth(options);
  // Dedicated first-run QA operator process only; never available from the web entrypoint.
  let setupEmail=null;
@@ -321,6 +323,60 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
      return {ok:false,status:'review_required'};
    }
  }
+ // rc6b (B-D1): Central-only introspection client + projector secret for the Dota86 wallet. Needs the rc6a client first.
+ // The projector secret is delivered once; only its sha256 is kept. Provisioning does NOT enable the wallet routes
+ // (MZ_DOTA86_WALLET_ENABLED) — but it is what lets the Central validate Dota86 tokens, e.g. for the weekly-reset notice.
+ async function dota86WalletStatus(headers){
+   if(!dota86Allowed())return {ok:false};
+   const actor=await auth.api.getSession({headers:new Headers(headers)});
+   if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false};
+   const client=db.prepare("SELECT 1 FROM dota86_provision WHERE id=1 AND state='completed'").get();
+   return {ok:true,clientReady:!!client,state:db.prepare('SELECT state FROM dota86_wallet_provision WHERE id=1').get()?.state??'not_started'};
+ }
+ async function provisionDota86Wallet(headers){
+   if(!dota86Allowed())return {ok:false,status:'unavailable'};
+   const h=new Headers(headers),actor=await auth.api.getSession({headers:h});
+   if(!authorizedAdmin(actor?.user,actor?.session))return {ok:false,status:'unavailable'};
+   const client=db.prepare("SELECT client_id FROM dota86_provision WHERE id=1 AND state='completed'").get();
+   if(!client?.client_id)return {ok:false,status:'client_required'};
+   if(db.prepare('SELECT 1 FROM dota86_wallet_provision WHERE id=1').get())return {ok:false,status:'review_existing'};
+   db.prepare("INSERT INTO dota86_wallet_provision(id,actor_id,state,updated_at) VALUES(1,?,'pending',?)").run(actor.user.id,Date.now());
+   try{
+     const inspector=await auth.api.adminCreateOAuthClient({headers:h,body:{client_name:'Central - introspeccao Dota86',application_type:'web',redirect_uris:['https://central-introspection.invalid/unused'],scope:'openid',grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
+     if(typeof inspector.client_id!=='string'||typeof inspector.client_secret!=='string')throw Error('Provisioning unavailable');
+     // Resource-server link: the provider only lets linked clients introspect tokens for this audience.
+     if(!(await auth.api.adminLinkClientResource({headers:h,params:{identifier:dota86WalletResource,client_id:inspector.client_id}}))?.linked)throw Error('Provisioning unavailable');
+     const projector=randomBytes(32).toString('base64url');
+     db.transaction(()=>{
+       db.prepare("UPDATE dota86_wallet_provision SET state='completed',introspection_client_id=?,introspection_secret=?,projector_secret_hash=?,updated_at=? WHERE id=1").run(inspector.client_id,inspector.client_secret,createHash('sha256').update(projector).digest('hex'),Date.now());
+       db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actor.user.id,'dota86.wallet.provision','oauth_client',inspector.client_id,Date.now(),randomUUID(),'accepted');
+     })();
+     return {ok:true,status:'completed',resource:dota86WalletResource,issuer:ORIGIN+base,projectorSecret:projector};
+   }catch{
+     db.prepare("UPDATE dota86_wallet_provision SET state='review_required',updated_at=? WHERE id=1").run(Date.now());
+     return {ok:false,status:'review_required'};
+   }
+ }
+ // Resolve the Central user id for a Dota86 delegated access token, or null. Same checks as ruthWalletDelegated.
+ async function dota86WalletDelegated(token,scope){
+   const p=db.prepare("SELECT c.client_id dota86_client_id,w.introspection_client_id,w.introspection_secret FROM dota86_wallet_provision w JOIN dota86_provision c ON c.id=1 AND c.state='completed' WHERE w.id=1 AND w.state='completed'").get();
+   if(!p?.introspection_secret||typeof token!=='string'||!token||token.length>8192)return null;
+   const response=await auth.handler(new Request(ORIGIN+base+'/oauth2/introspect',{method:'POST',headers:{authorization:'Basic '+Buffer.from(p.introspection_client_id+':'+p.introspection_secret).toString('base64'),'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token,token_type_hint:'access_token'})}));
+   if(!response.ok)return null;
+   const proof=await response.json();
+   const audience=typeof proof.aud==='string'?[proof.aud]:proof.aud;
+   if(proof.active!==true||proof.iss!==ORIGIN+base||proof.client_id!==p.dota86_client_id||!Array.isArray(audience)||!audience.includes(dota86WalletResource)||typeof proof.scope!=='string'||!proof.scope.split(' ').includes(scope)||typeof proof.sub!=='string'||!Number.isSafeInteger(proof.identity_revision)||typeof proof.exp!=='number'||proof.exp*1000<=Date.now())return null;
+   if(!db.prepare('SELECT 1 FROM oauthClient WHERE clientId=? AND COALESCE(disabled,0)=0').get(p.dota86_client_id))return null;
+   if(!verifiedIdentity(proof.sub)||identityRevision(proof.sub)!==proof.identity_revision)return null;
+   return proof.sub;
+ }
+ // Which app is calling with a bearer token (weekly-reset notice): {userId, client} or null. Never widens either app's scopes.
+ async function walletClientOf(token){
+   const ruthUser=await ruthWalletDelegated(token,'wallet:read');
+   if(ruthUser)return {userId:ruthUser,client:'ruth'};
+   const dotaUser=await dota86WalletDelegated(token,'wallet:read');
+   return dotaUser?{userId:dotaUser,client:'dota86'}:null;
+ }
  // Resolve the Central user id for a Ruth delegated access token, or null. Fresh DB checks supplement the provider.
  async function ruthWalletDelegated(token,scope){
    const p=db.prepare("SELECT ruth_client_id,introspection_client_id,introspection_secret FROM ruth_wallet_provision WHERE id=1 AND state='completed'").get();
@@ -407,5 +463,5 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
   return result;
  }
- return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
+ return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,dota86WalletStatus,provisionDota86Wallet,dota86WalletDelegated,walletClientOf,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
 }

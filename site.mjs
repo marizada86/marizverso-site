@@ -11,14 +11,17 @@ import {createRankLab} from './domain/rank-lab.mjs';
 import {createAdminLab} from './domain/admin-lab.mjs';
 import {createSessionLab} from './domain/session-lab.mjs';
 import {createRuthWalletLab,RUTH_WALLET_PATH} from './domain/ruth-wallet-lab.mjs';
+import {createDota86WalletLab,DOTA86_WALLET_PATH} from './domain/dota86-wallet-lab.mjs';
+import {createWeeklyReset} from './domain/wallet-weekly-reset.mjs';
+import {DOTA86_WALLET_ENABLED,WEEKLY_RESET} from './runtime-config.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 let init;
 async function setup(){
- const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),{account:wallet}=createWalletLab(lab),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab),rank=createRankLab(lab),site=createSitePlaytestView(domain);
- return {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet};
+ const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),weekly=createWeeklyReset(lab,WEEKLY_RESET),{account:wallet}=createWalletLab(lab,{weekly}),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab,{weekly}),dota86Wallet=createDota86WalletLab(lab,{enabled:DOTA86_WALLET_ENABLED,weekly}),rank=createRankLab(lab),site=createSitePlaytestView(domain);
+ return {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
 }
 const form=(action,fields,button,variant='primary')=>'<form method="post" action="'+action+'">'+fields+'<button class="'+variant+'">'+button+'</button></form>';
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
@@ -27,21 +30,55 @@ const hidden=(n,v)=>'<input type="hidden" name="'+n+'" value="'+e(v)+'">';
 const list=(items,render)=>items.length?'<ul>'+items.map(x=>'<li>'+render(x)+'</li>').join('')+'</ul>':'<p>Sem registros.</p>';
 const html=(s,status=200,headers={})=>new Response(s,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers}});
 function redirect(path,authResponse){const h=new Headers({location:path,'cache-control':'no-store'});for(const cookie of authResponse?.headers.getSetCookie()??[])h.append('set-cookie',cookie);return new Response(null,{status:303,headers:h})}
+// Weekly Marizete renewal API for apps (B-W). Bearer token of the Ruth or Dota86 client resolved by introspection; the
+// client comes from the token, never from the request. GET -> notice for this week; POST /ack {week} -> mark seen.
+const weeklyLimits=new Map();
+async function weeklyApi(req,url,lab,weekly){
+ const out=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'content-type':'application/json','cache-control':'private, no-store',vary:'Authorization','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+ try{
+  const raw=req.headers.get('authorization');
+  if(!raw?.startsWith('Bearer ')||raw.length>8192)return out({code:'unauthenticated'},401);
+  const who=await lab.walletClientOf(raw.slice(7));
+  if(!who)return out({code:'unauthenticated'},401);
+  const t=Date.now(),lim=weeklyLimits.get(who.userId);
+  if(!lim||lim.reset<=t)weeklyLimits.set(who.userId,{count:1,reset:t+60_000});else if(++lim.count>60)return out({code:'rate_limited'},429);
+  if(url.search)return out({code:'not_found'},404);
+  if(url.pathname==='/api/wallet/weekly-reset'){
+   if(req.method!=='GET')return out({code:'method'},405);
+   return out(weekly.notice(who.userId,who.client));
+  }
+  if(req.method!=='POST')return out({code:'method'},405);
+  if(req.headers.get('content-type')?.split(';')[0]!=='application/json')return out({code:'content_type'},415);
+  const raw2=await req.arrayBuffer();
+  if(raw2.byteLength>1024)return out({code:'too_large'},413);
+  let input;try{input=JSON.parse(Buffer.from(raw2).toString('utf8'))}catch{return out({code:'invalid'},400)}
+  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).length!==1||typeof input.week!=='string')return out({code:'invalid'},400);
+  const r=weekly.ack(who.userId,who.client,input.week);
+  return r.ok?out({ok:true}):out({code:r.code},404);
+ }catch{return out({code:'unavailable'},503)}
+}
 export async function handle(req,{viewOnly=false}={}){
  const url=new URL(req.url),english=url.pathname==='/en'||url.pathname.startsWith('/en/'),raw=english?url.pathname.slice(3)||'/':url.pathname,path=raw==='/'?raw:raw.replace(/\/$/,'');
  if(url.origin!==ORIGIN)return json({ok:false},400);
  if(req.method==='GET'&&['/local.css','/local.js','/marizete-oficial.png','/marizverso-symbol.png'].includes(path)){
   return new Response(readFileSync(new URL('./public'+path,import.meta.url)),{headers:{'content-type':path.endsWith('.css')?'text/css; charset=utf-8':path.endsWith('.js')?'text/javascript; charset=utf-8':'image/png','cache-control':'no-store'}})
  }
- const {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet}=await (init??=setup());
+ const {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
  // Server-to-server Ruth wallet API: bearer/projector credentials only, never cookies or forms.
  if(url.pathname.startsWith(RUTH_WALLET_PATH+'/'))return ruthWallet.handle(req,{delegated:lab.ruthWalletDelegated});
+ if(url.pathname.startsWith(DOTA86_WALLET_PATH+'/'))return dota86Wallet.handle(req,{delegated:lab.dota86WalletDelegated});
+ // Weekly Marizete renewal notice for apps (B-W): bearer token of the Ruth or Dota86 client, never cookies or forms.
+ if(url.pathname==='/api/wallet/weekly-reset'||url.pathname==='/api/wallet/weekly-reset/ack')return weeklyApi(req,url,lab,weekly);
  if(path.startsWith('/api/account-auth/')&&req.method==='GET')return lab.handle(req);
  if(req.method==='POST'&&['/api/account-auth/oauth2/token','/api/account-auth/oauth2/introspect','/api/account-auth/oauth2/revoke','/api/account-auth/oauth2/consent'].includes(path))return lab.handle(req);
  const headers=new Headers(req.headers);
  const current=await (await lab.handle(new Request(ORIGIN+'/api/account-auth/get-session',{headers}))).json();
  const me=current?.user??null,summary=me?await wallet.overview(headers):null,balance=summary?.balance??0;
  const lang=english||url.searchParams.get('lang')==='en'?'en':'pt'; const L=(pt,en)=>lang==='en'?en:pt; const program=me?await site.view(headers):null; const review=me?await staff.reviewQueue(headers):null;
+ const fmtDay=iso=>{const d=new Date(Date.parse(iso)-3*3600_000);return String(d.getUTCDate()).padStart(2,'0')+'/'+String(d.getUTCMonth()+1).padStart(2,'0')};
+ const weeklyReset=me&&weekly.enabled?weekly.notice(me.id,'site'):null;
+ const weeklyBanner=weeklyReset?.pending?'<section class="notice weekly-reset"><p><strong>'+(weeklyReset.first_time?L('Você começa com ','You start with ')+e(weeklyReset.balance)+L(' Marizetes para testar.',' Marizetes to try things out.'):L('Seu saldo foi renovado: você tem ','Your balance was renewed: you have ')+e(weeklyReset.balance)+' Marizetes.')+'</strong></p><p>'+L('Enquanto o Marizverso estiver em testes, os saldos voltam para ','While Marizverso is in testing, balances go back to ')+e(weeklyReset.amount)+L(' toda quinta-feira. O que você já comprou continua na sua conta. Próxima renovação: ',' every Thursday. What you already bought stays in your account. Next renewal: ')+fmtDay(weeklyReset.next_reset_at)+'.</p>'+form('/actions/weekly-ack',hidden('week',weeklyReset.week),L('Entendi','Got it'))+'</section>':'';
+ const weeklyNote=weekly.enabled?'<p class="muted">'+L('Saldos de teste: voltam para ','Test balances: reset to ')+e(weekly.amount)+L(' toda quinta-feira.',' every Thursday.')+'</p>':'';
  const localizedBody=body=>lang!=='en'?body:body.replaceAll('<p>Sem registros.</p>','<p>No records.</p>').replace(/(href|action)="(\/[a-z][^"]*)"/g,(match,attr,target)=>{
   if(target.startsWith('/en/')||target.startsWith('/api/')||target.startsWith('/roblox-assets/')||target.startsWith('/game-art/')||/\.(?:png|webp|svg|js|css)(?:$|\?)/.test(target))return match;
   if(attr==='action')return attr+'="'+target+(target.includes('?')?'&amp;':'?')+'lang=en"';
@@ -116,6 +153,17 @@ export async function handle(req,{viewOnly=false}={}){
    // Entrega única ao operador autorizado; nunca em página, RSC ou log.
    return new Response(JSON.stringify({DOTA86_OIDC_ISSUER:result.issuer,DOTA86_OIDC_CLIENT_ID:result.clientId,DOTA86_OIDC_CLIENT_SECRET:result.clientSecret,DOTA86_OIDC_WALLET_RESOURCE:result.resource,DOTA86_OIDC_CALLBACK:result.redirect},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="dota86-client.json"','cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   }
+  else if(path==='/actions/weekly-ack'){
+   if(me)weekly.ack(me.id,'site',typeof data.week==='string'?data.week:'');
+   return go('/conta');
+  }
+  else if(path==='/actions/dota86-wallet-provision'){
+   if(!me||data.confirm!=='yes')return render('Dota86','<p>Operação indisponível.</p>',403);
+   const result=await lab.provisionDota86Wallet(headers);
+   if(!result.ok)return render('Dota86','<p>Operação não concluída. Consulte o estado e não repita sem revisão.</p>',400);
+   // Entrega única ao operador autorizado; nunca em página, RSC ou log.
+   return new Response(JSON.stringify({DOTA86_WALLET_PROJECTOR_SECRET:result.projectorSecret},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="dota86-wallet.json"','cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
+  }
   else if(path==='/actions/ruth-wallet-provision'){
    if(!me||data.confirm!=='yes')return render('Carteira Ruth','<p>Operação indisponível.</p>',403);
    const result=await lab.provisionRuthWallet(headers);
@@ -162,6 +210,13 @@ export async function handle(req,{viewOnly=false}={}){
   const state={not_started:L('Não provisionado','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionado','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
   const button=s.state==='not_started'?form('/actions/dota86-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo o provisionamento único do cliente Dota86.','I confirm the one-time Dota86 client provisioning.')+'</label>',L('Provisionar cliente','Provision client')):'';
   return render('Dota86','<section class="auth-card"><h2>'+L('Cliente Dota86','Dota86 client')+'</h2><p>'+e(state)+'</p><p>openid · profile · email · wallet:read · dota86:purchase</p><p>'+L('Retorno: ','Callback: ')+e(s.redirect)+'</p><p>'+L('O segredo é entregue uma única vez, num arquivo. Guarde-o no armazenamento seguro do servidor; não compartilhe o arquivo.','The secret is delivered once, as a file. Store it in the server secret store; do not share the file.')+'</p>'+button+'<a href="/conta">'+L('Voltar à conta','Back to account')+'</a></section>');
+ }
+ if(path==='/conta/dota86-carteira'){
+  const s=await lab.dota86WalletStatus(headers);
+  if(!s.ok)return render('Dota86','<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
+  const state={not_started:L('Não provisionada','Not provisioned'),pending:L('Em andamento','Pending'),completed:L('Provisionada','Provisioned'),review_required:L('Revisão necessária','Review required')}[s.state];
+  const button=s.state==='not_started'&&s.clientReady?form('/actions/dota86-wallet-provision','<label><input type="checkbox" name="confirm" value="yes" required>'+L('Confirmo o provisionamento único da carteira do Dota86.','I confirm the one-time Dota86 wallet provisioning.')+'</label>',L('Provisionar carteira','Provision wallet')):'';
+  return render('Dota86','<section class="auth-card"><h2>'+L('Carteira do Dota86','Dota86 wallet')+'</h2><p>'+e(state)+'</p>'+(s.clientReady?'':'<p>'+L('Provisione antes o cliente Dota86.','Provision the Dota86 client first.')+'</p>')+'<p>'+L('O segredo do projetor é entregue uma única vez, num arquivo. Guarde-o no armazenamento seguro do servidor; não compartilhe o arquivo. Provisionar não liga as rotas da carteira: isso é a chave MZ_DOTA86_WALLET_ENABLED.','The projector secret is delivered once, as a file. Store it in the server secret store; do not share the file. Provisioning does not turn the wallet routes on: that is the MZ_DOTA86_WALLET_ENABLED switch.')+'</p>'+button+'<a href="/conta">'+L('Voltar à conta','Back to account')+'</a></section>');
  }
  if(path==='/conta/ruth-carteira'){
   const s=await lab.ruthWalletStatus(headers);
@@ -258,7 +313,7 @@ export async function handle(req,{viewOnly=false}={}){
    privacidade:'<section><h2>'+L('Placar público','Public leaderboard')+'</h2><p>'+(alias?L('Você aparece no placar público como ','You appear on the public leaderboard as ')+'<strong>'+e(alias)+'</strong>.':L('Você não aparece no placar público.','You do not appear on the public leaderboard.'))+'</p><p class="muted">'+L('Só o pseudônimo e a pontuação são públicos; seu nome e e-mail nunca aparecem.','Only the alias and score are public; your name and email never appear.')+'</p>'+form('/actions/alias',input('alias',L('Pseudônimo','Alias'),'text',alias?'value="'+e(alias)+'"':'')+'<label class="check"><input type="checkbox" name="consent" value="yes"'+(alias?' checked':'')+'> '+L('Aceito aparecer no placar público','I agree to appear publicly')+'</label>',L('Salvar preferência','Save preference'))+'</section>',
    equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest','Review Playtest applications')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
   };
-  return render(L('Minha Conta','My Account'),staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
+  return render(L('Minha Conta','My Account'),weeklyBanner+staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
  }
  if(path==='/caixa-local'&&!LAB_NOTICE)return render(L('Página não encontrada','Page not found'),'<p>'+L('A página que você procurou não existe.','The page you are looking for does not exist.')+'</p>',404);
  if(path==='/caixa-local'&&DEPLOYED)return render(L('Caixa de teste','Test mailbox'),'<p>'+L('Entrega de teste reservada ao operador autorizado; não há caixa pública em homologação.','Test delivery is reserved for the authorized operator; no public staging mailbox.')+'</p>',403);
@@ -273,7 +328,7 @@ export async function handle(req,{viewOnly=false}={}){
  if(path==='/carteira'){
   if(!me)return render(L('Carteira','Wallet'),requireAccount());
   const catalog=await wallet.catalog(headers);
-  return render(L('Carteira','Wallet'),'<section><h2><img class="coin" src="/marizete-oficial.png" alt=""> '+e(balance)+' Marizetes</h2><p>'+L('Sem transferência ou saque.','No transfers or withdrawals.')+'</p><h3>'+L('Histórico','History')+'</h3>'+list(summary.history,x=>e(x.delta)+' · '+e(x.source))+'<h3>'+L('Pedidos','Orders')+'</h3>'+list(summary.payments,x=>'R$ '+e(x.amount_minor/100)+' · '+e(x.status))+'</section>'+(!LAB_NOTICE?'':'<section><h2>'+L('Catálogo demonstrativo','Demonstration catalog')+'</h2>'+list(catalog.rows,x=>e(x.name)+' · '+e(x.price_units)+' MZ '+(x.owned?'— '+L('adquirido','owned'):form('/actions/acquire',hidden('product',x.id)+(x.kind==='campaign'?input('campaignName',L('Nome da campanha','Campaign name')):''),L('Adquirir','Acquire'))))+'</section>'));
+  return render(L('Carteira','Wallet'),weeklyBanner+'<section><h2><img class="coin" src="/marizete-oficial.png" alt=""> '+e(balance)+' Marizetes</h2><p>'+L('Sem transferência ou saque.','No transfers or withdrawals.')+'</p>'+weeklyNote+'<h3>'+L('Histórico','History')+'</h3>'+list(summary.history,x=>e(x.delta)+' · '+e(x.source))+'<h3>'+L('Pedidos','Orders')+'</h3>'+list(summary.payments,x=>'R$ '+e(x.amount_minor/100)+' · '+e(x.status))+'</section>'+(!LAB_NOTICE?'':'<section><h2>'+L('Catálogo demonstrativo','Demonstration catalog')+'</h2>'+list(catalog.rows,x=>e(x.name)+' · '+e(x.price_units)+' MZ '+(x.owned?'— '+L('adquirido','owned'):form('/actions/acquire',hidden('product',x.id)+(x.kind==='campaign'?input('campaignName',L('Nome da campanha','Campaign name')):''),L('Adquirir','Acquire'))))+'</section>'));
  }
  if(path==='/conta/playtest-revisao'){
   const en=lang==='en',L=(pt,eng)=>en?eng:pt;

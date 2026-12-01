@@ -25,7 +25,7 @@ export function strict(input,fields){
 // Must match Ruth wallet_purchases.fingerprint (compact JSON, non-ASCII kept, sha256 hex).
 export function intentFingerprint(i){return sha(JSON.stringify([i.id,i.campaign_id,i.subject,i.product,i.expected_version,i.name]))}
 
-export function createRuthWalletLab(lab,{now=()=>Date.now()}={}){
+export function createRuthWalletLab(lab,{now=()=>Date.now(),weekly=null}={}){
  const db=lab.db;assertCandidate(db);
  const limits=new Map();
  function limit(key,max,windowMs){
@@ -41,6 +41,7 @@ export function createRuthWalletLab(lab,{now=()=>Date.now()}={}){
  const rightEvent=(user,purchase,state)=>db.prepare('INSERT INTO ruth_wallet_events VALUES (?,?,?,?,?)').run(randomUUID(),user,purchase,state,now());
 
  function snapshot(userId){
+  weekly?.ensure(userId);
   return atomic(()=>{
    const ledger=db.prepare('SELECT count(*) n FROM wallet_ledger WHERE user_id=?').get(userId).n;
    const events=db.prepare('SELECT count(*) n FROM ruth_wallet_events WHERE user_id=?').get(userId).n;
@@ -90,6 +91,7 @@ export function createRuthWalletLab(lab,{now=()=>Date.now()}={}){
 
  function purchase(userId,input){
   const d=strict(input,['intentId','key']),intentId=uuid(d.intentId),key=uuid(d.key);
+  weekly?.ensure(userId);
   const purchaseId=atomic(()=>{
    const prior=db.prepare('SELECT intent_id,purchase_id FROM ruth_wallet_idempotency WHERE user_id=? AND key=?').get(userId,key);
    if(prior)return prior.intent_id===intentId?prior.purchase_id:fail('idempotency_conflict',409);
