@@ -132,8 +132,9 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    databaseHooks:{
      user:{create:{before:async user=>allowedEmail(user.email)?{data:user}:false}},
      session:{create:{before:async(session,ctx)=>{
-       // The two-factor plugin does not challenge social callbacks: accounts with MFA (staff) must use password + TOTP.
-       if(ctx?.path?.startsWith('/callback/')&&db.prepare('SELECT 1 FROM auth_users WHERE id=? AND twoFactorEnabled=1').get(session.userId))return false;
+       // PLAN-LOGIN-GOOGLE F2: o plugin twoFactor não desafia login social. A sessão do Google de uma conta com MFA é criada
+       // "pendente": sem linha em local_mfa_sessions ela não autentica nada (get-session devolve null e handle() bloqueia
+       // tudo, inclusive o authorize do OIDC) até o TOTP/código de recuperação ser verificado em /two-factor/verify-*.
        return {data:session};
      }}}
    }
@@ -410,10 +411,27 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    return rows.some(row=>JSON.parse(row.redirectUris).some(uri=>new URL(uri).href===redirect.href))?target.href:null;
   }catch{return null}
  }
+ const MFA_PENDING_ALLOWED=new Set(['/two-factor/verify-totp','/two-factor/verify-backup-code','/sign-out','/get-session','/callback/google','/sign-in/email','/sign-in/social']);
+ // Sessão válida de conta com MFA ativo, sem verificação de segundo fator nesta sessão.
+ async function mfaPending(headers){
+  const data=await auth.api.getSession({headers:new Headers(headers)}).catch(()=>null);
+  return !!(data?.user?.twoFactorEnabled&&!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id));
+ }
  async function handle(request){
   const url=new URL(request.url);
   if(url.origin!==ORIGIN || !url.pathname.startsWith(base+'/'))return reply({ok:false},404);
   const relative=url.pathname.slice(base.length);
+  // F2: sessão de conta com MFA sem verificação (login social) só alcança o desafio, a saída e um novo login.
+  if(!MFA_PENDING_ALLOWED.has(relative)){
+   const pending=await mfaPending(request.headers);
+   if(pending){
+    if(request.method==='GET'&&relative==='/oauth2/authorize'){
+     const query=url.search.slice(1);
+     return new Response(null,{status:303,headers:{location:ORIGIN+'/conta/mfa-desafio'+(protocolInfo(query)?'?oauth_query='+encodeURIComponent(query):''),'cache-control':'no-store'}});
+    }
+    return reply({ok:false,code:'mfa_required',message:'Confirme a verificação em duas etapas.'},401);
+   }
+  }
   if(oidcMethods.has(request.method+' '+relative)){
    if(relative==='/oauth2/consent'&&request.headers.get('origin')!==ORIGIN)return reply({ok:false},400);
    const result=await auth.handler(request);
@@ -452,18 +470,31 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   if(action==='signup'&&result.ok)return reply(genericSignUp);
   if(action==='recovery'&&result.ok)return reply(genericRecovery);
   if(action==='resend'&&result.ok)return reply(genericVerification);
-  if(action==='session'&&result.ok){const data=await result.json();const enabled=data?.user?.twoFactorEnabled===true;const assurance=enabled&&!!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);return reply(data?.user?{user:{id:data.user.id,name:data.user.name,email:data.user.email,emailVerified:data.user.emailVerified,twoFactorEnabled:enabled,mfaVerified:assurance},session:{expiresAt:data.session.expiresAt}}:null);}
+  if(action==='session'&&result.ok){const data=await result.json();const enabled=data?.user?.twoFactorEnabled===true;const assurance=enabled&&!!db.prepare('SELECT 1 FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(data.user.id,data.session.id);if(enabled&&!assurance)return reply(null);return reply(data?.user?{user:{id:data.user.id,name:data.user.name,email:data.user.email,emailVerified:data.user.emailVerified,twoFactorEnabled:enabled,mfaVerified:assurance},session:{expiresAt:data.session.expiresAt}}:null);}
   if(action==='mfa-verify'&&result.ok){
    const headers=new Headers(result.headers);headers.delete('content-length');
    const sessionCookie=(await auth.$context).authCookies.sessionToken.name+'=';
    const cookie=result.headers.getSetCookie().find(x=>x.startsWith(sessionCookie)&&x.split(';',1)[0].length>sessionCookie.length);
-   if(!cookie)return reply({ok:false},400);
-   const data=await auth.api.getSession({headers:new Headers({cookie:cookie.split(';',1)[0]})});
+   // Sem cookie novo: o TOTP foi validado contra a sessão que já existia (login social pendente de MFA).
+   const data=await auth.api.getSession({headers:cookie?new Headers({cookie:cookie.split(';',1)[0]}):new Headers(request.headers)}).catch(()=>null);
+   if(!data?.session)return reply({ok:false},400);
    if(!data?.user?.twoFactorEnabled||!verifiedIdentity(data.user.id))return reply({ok:false},400);
    db.prepare('INSERT OR IGNORE INTO local_mfa_sessions VALUES (?,?,?)').run(data.session.id,data.user.id,Date.now());
    return new Response(JSON.stringify({ok:true}),{status:200,headers});
   }
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
+  if(action==='social-callback'&&[301,302,303,307].includes(result.status)){
+   const sessionCookie=(await auth.$context).authCookies.sessionToken.name+'=';
+   const cookie=result.headers.getSetCookie().find(x=>x.startsWith(sessionCookie)&&x.split(';',1)[0].length>sessionCookie.length);
+   const data=cookie?await auth.api.getSession({headers:new Headers({cookie:cookie.split(';',1)[0]})}).catch(()=>null):null;
+   if(data?.user?.twoFactorEnabled){
+    const h=new Headers(result.headers);
+    let target='/conta/mfa-desafio';
+    try{const to=new URL(h.get('location'),ORIGIN);if(to.pathname.startsWith('/en/')||to.pathname==='/en')target='/en'+target;if(to.pathname==='/api/account-auth/oauth2/authorize'&&protocolInfo(to.search.slice(1)))target+='?oauth_query='+encodeURIComponent(to.search.slice(1))}catch{}
+    h.set('location',ORIGIN+target);h.set('cache-control','no-store');
+    return new Response(null,{status:303,headers:h});
+   }
+  }
   return result;
  }
  return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,dota86WalletStatus,provisionDota86Wallet,dota86WalletDelegated,walletClientOf,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};

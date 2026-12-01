@@ -28,15 +28,17 @@ export function createAdminLab(lab){
   db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actorId,action,subjectType,subjectId,at,randomUUID(),'accepted');
  }
  async function reviewQueue(headers){
-  const id=await actor(headers,'playtest_reviewer');
+  // Decisão do dono (2026-12-01): só conta admin lista e decide pedidos de playtest. 'playtest_reviewer' segue valendo
+  // apenas para feedback/rank (playtest-lab, rank-lab, session-lab).
+  const id=await actor(headers,'admin');
   if(!id)return fail();
-  return {ok:true,rows:db.prepare('SELECT a.id,u.display_name AS name,a.status,a.updated_at FROM playtest_applications a JOIN site_users u ON u.id=a.user_id ORDER BY a.updated_at,a.id').all()};
+  return {ok:true,rows:db.prepare("SELECT a.id,u.display_name AS name,u.email_normalized AS email,a.status,a.consent_at AS requested_at,a.updated_at FROM playtest_applications a JOIN site_users u ON u.id=a.user_id ORDER BY CASE a.status WHEN 'pending' THEN 0 ELSE 1 END,a.updated_at,a.id").all()};
  }
  async function decide(headers,applicationId,next,reason){
-  const id=await actor(headers,'playtest_reviewer');
+  const id=await actor(headers,'admin');
   if(!id||!reasons.has(reason)||typeof applicationId!=='string')return fail();
   return db.transaction(()=>{
-   if(!stillAuthorized(id,'playtest_reviewer'))return fail();
+   if(!stillAuthorized(id,'admin'))return fail();
    const row=db.prepare('SELECT id,user_id,status FROM playtest_applications WHERE id=?').get(applicationId);
    if(!row||row.user_id===id||!transitions[row.status]?.has(next))return fail();
    const now=timestamp();

@@ -43,7 +43,9 @@ try{
  ck(granted.ok&&granted.changed,'grant accepted after MFA enrollment');
  ck(lab.db.prepare("SELECT 1 FROM audit_events WHERE subject_id=? AND action='role.grant.playtest_reviewer'").get(cand.id),'grant audited');
  ck(admin.staffMfaPending(cand.id)===false,'enrolled staff has no pending MFA notice');
- ck((await admin.reviewQueue(H(cand.cookie))).ok,'enrolled staff with MFA session reaches review queue');
+ ck((await admin.reviewQueue(H(cand.cookie))).ok===false,'playtest_reviewer role alone cannot list Playtest applications (admin only)');
+ ck((await admin.decide(H(cand.cookie),'no-such-application','approved','requirements_met')).ok===false,'playtest_reviewer role alone cannot decide applications');
+ ck((await admin.reviewQueue(H(op.cookie))).ok,'admin with MFA session reaches the application queue');
 
  // Staff session without MFA verification cannot act.
  const fresh=await req('/sign-in/email','POST',{email:cand.email,password:cand.password});

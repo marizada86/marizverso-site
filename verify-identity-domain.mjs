@@ -23,7 +23,7 @@ async function account(name,email){
 }
 try{
  const reviewer=await account('Reviewer','reviewer-10b@example.invalid'),player=await account('Player','player-10b@example.invalid');
- lab.db.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run('fixture-reviewer',reviewer.id,'playtest_reviewer',null,Date.now());
+ lab.db.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run('fixture-reviewer',reviewer.id,'admin',null,Date.now());
  const enroll=await req('/two-factor/enable','POST',{password:reviewer.password,method:'totp'},reviewer.cookie);
  ck(enroll.ok,'official TOTP enrollment');const setup=await enroll.json();ck(typeof setup.totpURI==='string'&&setup.backupCodes.length>0,'official authenticator URI and backup codes');
  const key=new TextDecoder().decode(base32.decode(new URL(setup.totpURI).searchParams.get('secret'))),otp=createOTP(key);
