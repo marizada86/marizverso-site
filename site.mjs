@@ -1,6 +1,6 @@
 import {content} from './public-content.mjs';
 import {page} from './layout.mjs';
-import {privacyPage} from './privacy-page.mjs';
+import {privacyPage,backupPrivacyPage} from './privacy-page.mjs';
 import {createAccountLab,ORIGIN} from './domain/account-lab.mjs';
 import {DEPLOYED,LAB_NOTICE,RUTH_ORIGIN} from './runtime-config.mjs';
 import {createWalletLab} from './domain/wallet-lab.mjs';
@@ -254,6 +254,7 @@ export async function handle(req,{viewOnly=false}={}){
  if(path==='/acervo')return render(lang==='en'?'Collection':'Acervo','<section><h2>Histórias, HQs e modelagens</h2><p>Conteúdo completo no próximo lote.</p></section>');
  if(path==='/roblox')return render('Roblox','<section><h2>Nottblox</h2><p>Portfólio completo no próximo lote.</p></section>');
  if(path==='/privacidade'){const p=privacyPage(lang);return render(p.title,p.body);}
+ if(path==='/privacidade-ruth-backup'){const p=backupPrivacyPage();return render(p.title,p.body);}
  if(path==='/apoiar')return render(L('Apoiar','Support'),'<section><h2>'+L('Em breve','Coming soon')+'</h2><p>'+L('Em breve você poderá apoiar o Marizverso e receber Marizetes.','Soon you will be able to support Marizverso and receive Marizetes.')+'</p></section>');
  if(path==='/carteira'){
   if(!me)return render(L('Carteira','Wallet'),requireAccount());

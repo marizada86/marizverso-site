@@ -58,7 +58,7 @@ try{
  ck(site.includes("LAB_NOTICE?'attachment; filename=\"ruth-qa-client.json\"':'attachment; filename=\"ruth-client.json\"'")&&site.includes("L('Cliente Ruth','Ruth client')"),'Ruth client provisioning uses production wording');
  clean();
  // B-005 rc4: anonymous routes free of testing wording; demo-only routes absent in production.
- const paths=['/','/en','/jogos','/acervo','/apps','/roblox','/sistemas','/historias','/contos','/hqs','/hqs/nottgard/','/hqs/nottgard/prologo-r3','/apoiar','/privacidade','/carteira','/caixa-local','/conta','/conta?registered=1','/conta?sent=1','/conta/seguranca-mfa','/conta/mfa-desafio','/conta/entrar-oidc','/conta/ruth-identidade','/conta/equipe-papeis','/redefinir','/nao-existe'];
+ const paths=['/','/en','/jogos','/acervo','/apps','/roblox','/sistemas','/historias','/contos','/hqs','/hqs/nottgard/','/hqs/nottgard/prologo-r3','/apoiar','/privacidade','/privacidade-ruth-backup','/carteira','/caixa-local','/conta','/conta?registered=1','/conta?sent=1','/conta/seguranca-mfa','/conta/mfa-desafio','/conta/entrar-oidc','/conta/ruth-identidade','/conta/equipe-papeis','/redefinir','/nao-existe'];
  const crawl=run(`const s=await import('./site.mjs');const out=[];for(const p of ${JSON.stringify(paths)}){const v=await s.handle(new Request('https://marizverso.com'+p,{headers:{host:'marizverso.com'}}),{viewOnly:true});out.push({p,x:(v.title??'')+' '+(v.body??'')})}
   const g=async p=>{const r=await s.handle(new Request('https://marizverso.com'+p,{headers:{host:'marizverso.com'}}));return {p,s:r.status,l:r.headers.get('location')}};
   console.log(JSON.stringify({out,extra:[await g('/ruth'),await g('/ranking'),await g('/caixa-local')]}))`,{...baseEnv,MZ_MAIL_FILE:mail});
