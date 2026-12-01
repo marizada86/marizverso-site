@@ -115,6 +115,17 @@ export async function handle(req,{viewOnly=false}={}){
    if(typeof next==='string'&&next.startsWith('https://accounts.google.com/'))return redirect(next,out);
    return redirect('/conta?tab=login&err=google'+(lang==='en'?'&lang=en':''));
   }
+  else if(path==='/actions/google-oidc'){
+   // Google a partir da tela de login de um aplicativo (Dota86, Ruth): preserva a query assinada do OIDC.
+   if(!lab.protocolInfo(data.oauth_query))return render('Identidade Marizverso','<p>Solicitação indisponível. Inicie novamente no aplicativo.</p>',400);
+   const back='/conta/entrar-oidc?'+data.oauth_query+'&err=';
+   if(!lab.googleEnabled)return redirect(back+'google');
+   if(data.accept!=='yes')return redirect(back+'privacy');
+   out=await authCall('/sign-in/social',{provider:'google',acceptPrivacy:true,locale:lang,oauth_query:data.oauth_query});
+   const next=out.ok?(await out.clone().json().catch(()=>null))?.url:null;
+   if(typeof next==='string'&&next.startsWith('https://accounts.google.com/'))return redirect(next,out);
+   return redirect(back+'google');
+  }
   else if(path==='/actions/oidc-signin'){
    if(!lab.protocolInfo(data.oauth_query))return render('Identidade Marizverso','<p>Solicitação indisponível. Inicie novamente no aplicativo.</p>',400);
    out=await authCall('/sign-in/email',{email:typeof data.email==='string'?data.email.trim().toLowerCase():'',password:data.password,oauth_query:data.oauth_query});
@@ -246,9 +257,10 @@ export async function handle(req,{viewOnly=false}={}){
  if(path==='/conta/mfa-desafio')return render(L('Verificação em duas etapas','Two-step verification'),'<section class="auth-card">'+form('/actions/mfa-verify',input('code',L('Código do autenticador','Authenticator code'),'text','inputmode="numeric" autocomplete="one-time-code" maxlength="6"'),L('Confirmar','Verify'))+'<h3>'+L('Código de recuperação','Backup code')+'</h3>'+form('/actions/mfa-backup',input('code',L('Código de recuperação','Backup code')),L('Confirmar','Verify'))+'</section>');
  if(path==='/conta/seguranca-mfa')return render(L('Verificação em duas etapas','Two-step verification'),me?me.twoFactorEnabled?'<section class="auth-card"><p><span class="chip ok">✓ '+L('Ativa','On')+'</span> '+L('MFA habilitado. Ao entrar, pedimos um código do seu aplicativo autenticador.','MFA enabled. When you sign in, we ask for a code from your authenticator app.')+'</p><a href="/conta?secao=seguranca">'+L('Voltar para Segurança','Back to Security')+'</a></section>':'<section class="auth-card"><p>'+L('Além da senha, cada entrada vai pedir um código de 6 dígitos gerado por um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, 2FAS ou similar).','Besides your password, each sign-in will ask for a 6-digit code from an authenticator app (Google Authenticator, Microsoft Authenticator, 2FAS or similar).')+'</p><ol class="steps"><li>'+L('Confirme sua senha atual.','Confirm your current password.')+'</li><li>'+L('Adicione a conta no aplicativo autenticador com a chave que vamos mostrar.','Add the account to your authenticator app using the key we will show.')+'</li><li>'+L('Digite o código de 6 dígitos e guarde os códigos de recuperação.','Enter the 6-digit code and store your backup codes.')+'</li></ol>'+form('/actions/mfa-enable',input('password',L('Senha atual','Current password'),'password','autocomplete="current-password"'),L('Continuar','Continue'))+'</section>':requireAccount());
  if(path==='/conta/entrar-oidc'||path==='/conta/autorizar-oidc'){
-  const raw=url.search.slice(1),client=lab.protocolInfo(raw);
+  const qs=new URLSearchParams(url.search),errKey=qs.get('err');qs.delete('err');const raw=qs.toString(),client=lab.protocolInfo(raw);
+  const oidcErr=errKey==='google'?'Não foi possível entrar com o Google. Contas com verificação em duas etapas (equipe) entram com e-mail e senha.':errKey==='privacy'?'Marque o aceite do aviso de privacidade para continuar.':'';
   if(!client)return render('Identidade Marizverso','<section><p>Nenhum cliente autorizado correspondente. Inicie pelo aplicativo.</p><a href="/conta">Minha Conta</a></section>');
-  if(path==='/conta/entrar-oidc')return render('Entrar com Marizverso','<section class="auth-card"><h2>'+e(client.name)+'</h2><p>Entre com a sua conta Marizverso.</p>'+form('/actions/oidc-signin',hidden('oauth_query',raw)+input('email','E-mail','email')+input('password','Senha','password','minlength="8" maxlength="128"'),'Entrar')+'</section>');
+  if(path==='/conta/entrar-oidc')return render('Entrar com Marizverso','<section class="auth-card"><h2>'+e(client.name)+'</h2><p>Entre com a sua conta Marizverso.</p>'+(oidcErr?'<p class="auth-error" role="alert">'+oidcErr+'</p>':'')+(lab.googleEnabled?'<div class="social">'+form('/actions/google-oidc',hidden('oauth_query',raw)+'<label class="check"><input type="checkbox" name="accept" value="yes" required>Li e aceito a <a href="/privacidade" target="_blank">política de privacidade</a>.</label>','Continuar com Google','google')+'</div><p class="divider"><span>ou com e-mail</span></p>':'')+form('/actions/oidc-signin',hidden('oauth_query',raw)+input('email','E-mail','email')+input('password','Senha','password','minlength="8" maxlength="128"'),'Entrar')+'</section>');
   if(!me)return render('Identidade Marizverso','<p>Entre primeiro na sua conta central e inicie novamente pelo aplicativo.</p>');
   const fields=hidden('oauth_query',raw);
   return render('Autorizar aplicativo','<section class="auth-card"><h2>'+e(client.name)+'</h2><p>O aplicativo solicita identificação com a conta Marizverso. A autorização será validada pelo provedor oficial.</p>'+form('/actions/oidc-consent',fields+hidden('decision','accept'),'Continuar')+form('/actions/oidc-consent',fields+hidden('decision','decline'),'Cancelar')+'</section>');

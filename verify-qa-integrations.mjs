@@ -1,7 +1,9 @@
 // B-003: real mail (Resend) allowlist and Google sign-in, offline. Google's token endpoint is simulated; no network, no real credentials.
 import {createAccountLab,ORIGIN,QA_DB} from './domain/account-lab.mjs';
 import {parseRealMail,parseGoogle} from './domain/qa-integrations.mjs';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
+import {createOTP} from '@better-auth/utils/otp';
+import {base32} from '@better-auth/utils/base32';
 import {existsSync,rmSync,mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
 const checks=[];function ck(v,l){if(!v)throw Error('Assertion: '+l);checks.push(l)}
@@ -48,6 +50,7 @@ try{
  // Google: privacy acceptance, official URL, fixed callback.
  ck((await req('/sign-in/social','POST',{provider:'google'})).status===400,'Google requires privacy acceptance');
  ck((await req('/sign-in/social','POST',{provider:'github',acceptPrivacy:true})).status===400,'only Google provider');
+ ck((await req('/sign-in/social','POST',{provider:'google',acceptPrivacy:true,oauth_query:'client_id=forjado&sig=x&exp=1'})).status===400,'Google OIDC: forged oauth_query refused');
  let idClaims=null;
  globalThis.fetch=async(url,init)=>{
   const u=String(url instanceof Request?url.url:url);
@@ -58,10 +61,10 @@ try{
   if(/^https:\/\/([a-z0-9.]+\.)?(googleapis\.com|google\.com)/.test(u))throw Error('unexpected Google call');
   return realFetch(url,init);
  };
- async function googleLogin(claims){
+ async function googleLogin(claims,oauthQuery){
   const now=Math.floor(Date.now()/1000);
   idClaims={iss:'https://accounts.google.com',aud:google.clientId,sub:claims.sub,email:claims.email,email_verified:true,name:claims.name,iat:now,exp:now+600};
-  const start=await req('/sign-in/social','POST',{provider:'google',acceptPrivacy:true});ck(start.ok,'social start '+claims.sub);
+  const start=await req('/sign-in/social','POST',{provider:'google',acceptPrivacy:true,...(oauthQuery?{oauth_query:oauthQuery}:{})});ck(start.ok,'social start '+claims.sub);
   const body=await start.json(),auth=new URL(body.url);
   ck(auth.origin==='https://accounts.google.com'&&auth.searchParams.get('client_id')===google.clientId&&auth.searchParams.get('redirect_uri')===base+'/callback/google','official Google authorize URL with fixed callback '+claims.sub);
   const cookie=jar(start);
@@ -70,6 +73,27 @@ try{
  }
  const g=await googleLogin({sub:'g-1001',email:GUSER,name:'Google Player'});
  ck([302,303].includes(g.cb.status)&&g.location.startsWith(ORIGIN+'/conta')&&!g.location.includes('err='),'allowlisted Google user signs in');
+ // Google a partir da tela de login de um aplicativo (OIDC): o navegador volta ao /oauth2/authorize com a query assinada.
+ {
+  const opLogin=await req('/sign-in/email','POST',{email:OPERATOR,password:pw});ck(opLogin.ok,'operator password login');
+  let opCookie=jar(opLogin);
+  const enr=await req('/two-factor/enable','POST',{password:pw,method:'totp'},opCookie);ck(enr.ok,'operator MFA setup');
+  const secret=new TextDecoder().decode(base32.decode(new URL((await enr.json()).totpURI).searchParams.get('secret')));
+  const ver=await req('/two-factor/verify-totp','POST',{code:await createOTP(secret).totp(),trustDevice:false},opCookie);ck(ver.ok,'operator MFA verified');opCookie=jar(ver,opCookie);
+  const cb2='https://dota86-qa.invalid/api/auth/federation/callback';
+  const cli=await lab.fixtureFramework.api.adminCreateOAuthClient({headers:new Headers({cookie:opCookie}),body:{client_name:'Dota86 QA',application_type:'web',redirect_uris:[cb2],scope:'openid profile email',grant_types:['authorization_code'],response_types:['code'],token_endpoint_auth_method:'client_secret_basic',require_pkce:true,skip_consent:false}});
+  const ver2=randomBytes(48).toString('base64url');
+  const authz=base+'/oauth2/authorize?'+new URLSearchParams({client_id:cli.client_id,redirect_uri:cb2,response_type:'code',scope:'openid profile email',code_challenge:createHash('sha256').update(ver2).digest('base64url'),code_challenge_method:'S256',state:'st-1',nonce:'nn-1'});
+  const first=await req(authz);
+  const loc=first.headers.get('location')??(await first.clone().json().catch(()=>({}))).url;
+  const loginUrl=new URL(loc,ORIGIN);ck(loginUrl.pathname==='/conta/entrar-oidc','OIDC login URL for the app');
+  const query=loginUrl.search.slice(1);
+  const gg=await googleLogin({sub:'g-1001',email:GUSER,name:'Google Player'},query);
+  ck([302,303].includes(gg.cb.status)&&gg.location.startsWith(base+'/oauth2/authorize?')&&gg.location.includes('sig='),'Google callback returns to the signed authorize URL');
+  const cont=await req(gg.location,'GET',undefined,gg.cookie);
+  const cloc=new URL(cont.headers.get('location')??(await cont.clone().json().catch(()=>({}))).url??'/',ORIGIN);
+  ck(cloc.pathname==='/conta/autorizar-oidc'||(cloc.origin+cloc.pathname===cb2&&cloc.searchParams.has('code')),'authorize continues to consent/callback with the Google session');
+ }
  const me=await(await req('/get-session','GET',undefined,g.cookie)).json();
  ck(me?.user?.email===GUSER&&me.user.emailVerified===true&&me.user.mfaVerified===false,'Google session: verified email, no MFA assurance');
  ck(lab.db.prepare("SELECT 1 FROM site_users WHERE id=? AND status='active' AND email_verified_at IS NOT NULL").get(me.user.id),'Google user projected as verified central identity');

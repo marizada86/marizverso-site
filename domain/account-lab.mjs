@@ -430,7 +430,10 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(action==='social'){
      if(!integ.google||input.provider!=='google'||input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
      const locale=input.locale==='en'?'/en':'';
-     request=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({provider:'google',callbackURL:ORIGIN+locale+'/conta',errorCallbackURL:ORIGIN+locale+'/conta?err=google',newUserCallbackURL:ORIGIN+locale+'/conta?welcome=google',disableRedirect:true})});
+     // Login de um aplicativo (OIDC): só com query assinada válida. Depois do Google o navegador volta ao authorize.
+     if(input.oauth_query!==undefined&&!protocolInfo(input.oauth_query))return reply({ok:false},400);
+     const resume=input.oauth_query!==undefined?ORIGIN+'/api/account-auth/oauth2/authorize?'+input.oauth_query:null;
+     request=new Request(request.url,{method:'POST',headers:request.headers,body:JSON.stringify({provider:'google',callbackURL:resume??ORIGIN+locale+'/conta',errorCallbackURL:input.oauth_query!==undefined?ORIGIN+'/conta/entrar-oidc?'+input.oauth_query+'&err=google':ORIGIN+locale+'/conta?err=google',newUserCallbackURL:resume??ORIGIN+locale+'/conta?welcome=google',disableRedirect:true})});
    }
    if(action==='signup'&&input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
    if(action==='mfa-enable'){const existing=await auth.api.getSession({headers:request.headers});if(!existing?.user?.emailVerified||!verifiedIdentity(existing.user.id)||existing.user.twoFactorEnabled)return reply({ok:false},400);}
