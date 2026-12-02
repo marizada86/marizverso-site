@@ -6,8 +6,10 @@ import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {assertCandidate} from './account-lab.mjs';
 
 export const DOTA86_WALLET_PATH='/api/internal/dota86-wallet/v1';
-// Prices are the Marizverso side of the contract (SPEC-DOTA86-006 §7); the Dota86 mirrors them in economy.MARIZETE_PRODUCTS.
-export const PRICES=Object.freeze({dota86_vip:10,dota86_vip_3m:27,dota86_vip_6m:51,dota86_vip_12m:96});
+// Prices are the Marizverso side of the contract; the Dota86 mirrors them in economy.MARIZETE_PRODUCTS.
+// rc6e (PLAN-DOTA86-023, owner decision 2026-12-02): 5 Marizetes a month; 1, 3 and 6 months at 5, 15 and 30 (no discount);
+// the 12-month product no longer exists (an intent for it is refused as invalid_product).
+export const PRICES=Object.freeze({dota86_vip:5,dota86_vip_3m:15,dota86_vip_6m:30});
 const INTENT_TTL=15*60_000;
 
 export class WalletError extends Error{constructor(code,status=400){super(code);this.code=code;this.status=status}}

@@ -1,6 +1,6 @@
 // rc6b (PLAN-MZ-FECHAMENTO-20261201 B-D1): Dota86 wallet protocol on the 2.0 Central, end to end with the official provider
 // (synthetic QA database only). Exercises the contract the Dota86 client uses (api/game/wallet.py): intent, confirmation,
-// outbox lease, ack, technical void; four products; the DOTA86_WALLET_ENABLED switch; service vs delegated credentials.
+// outbox lease, ack, technical void; three products (rc6e: 5/15/30, no 12-month); the DOTA86_WALLET_ENABLED switch; service vs delegated credentials.
 process.env.MZ_RUNTIME_PROFILE='staging';
 process.env.MZ_PUBLIC_ORIGIN='https://dev.marizverso.com';
 process.env.MZ_RUTH_ORIGIN='https://dev-ruth.marizverso.com';
@@ -100,17 +100,19 @@ try{
  ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_vip_99m')}})).status===409,'unknown product refused');
  ck((await api('/intents',{method:'POST',auth:P,body:{...i0,extra:1}})).status===400,'unknown field refused');
 
- // Four products, quoted and debited at the Marizverso prices (SPEC-DOTA86-006 §7).
- ck(JSON.stringify(PRICES)===JSON.stringify({dota86_vip:10,dota86_vip_3m:27,dota86_vip_6m:51,dota86_vip_12m:96}),'price table 10/27/51/96');
- r=await read(await api('/intents',{method:'POST',auth:P,body:i0}));ck(r.status===200&&r.body.price===10&&r.body.currency==='Marizetes','vip intent quoted at 10');
+ // Three products, quoted and debited at the Marizverso prices (PLAN-DOTA86-023: 5 a month, 15 for 3 months, 30 for 6, no discount).
+ ck(JSON.stringify(PRICES)===JSON.stringify({dota86_vip:5,dota86_vip_3m:15,dota86_vip_6m:30}),'price table 5/15/30');
+ ck(!Object.hasOwn(PRICES,'dota86_vip_12m'),'no 12-month product');
+ ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_vip_12m')}})).status===409,'12-month product refused');
+ r=await read(await api('/intents',{method:'POST',auth:P,body:i0}));ck(r.status===200&&r.body.price===5&&r.body.currency==='Marizetes','vip intent quoted at 5');
  ck((await read(await api('/intents',{method:'POST',auth:P,body:i0}))).status===200,'intent registration idempotent');
 
  const key=randomUUID();
  r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key}}));
- ck(r.status===202&&r.body.state==='pending_delivery'&&r.body.receipt.price===10&&r.body.snapshot.balance===190&&r.body.snapshot.accountId===p1.id,'vip purchase debits 10 (200 -> 190)');
+ ck(r.status===202&&r.body.state==='pending_delivery'&&r.body.receipt.price===5&&r.body.snapshot.balance===195&&r.body.snapshot.accountId===p1.id,'vip purchase debits 5 (200 -> 195)');
  const pur0=r.body.purchaseId;
- r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===190,'same key returns same purchase');
- r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key:randomUUID()}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===190,'other key never double-debits');
+ r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===195,'same key returns same purchase');
+ r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key:randomUUID()}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===195,'other key never double-debits');
  ck((await api('/purchases/'+pur0,{auth:t2})).status===404,'other account cannot see purchase');
  // One delivery in flight per account.
  const iPending=mk('dota86_vip_3m');await api('/intents',{method:'POST',auth:P,body:iPending});
@@ -121,24 +123,25 @@ try{
  ck((await api('/projections/'+ev0.eventId+'/ack',{method:'POST',auth:P,body:{purchaseId:ev0.purchaseId,quantity:2,fingerprint:ev0.fingerprint}})).status===409,'mismatched receipt refused');
  ck((await api('/purchases/'+pur0+'/void',{method:'POST',auth:P,body:{}})).status===409,'delivered purchase cannot be voided');
 
- // 3, 6 and 12 months, then the same product again (repeatable): 190 - 27 - 51 - 96 = 16.
- let balance=190;
- for(const [product,price] of [['dota86_vip_3m',27],['dota86_vip_6m',51],['dota86_vip_12m',96]]){
+ // 3 and 6 months, then the same product again (repeatable): 195 - 15 - 30 = 150.
+ let balance=195;
+ for(const [product,price] of [['dota86_vip_3m',15],['dota86_vip_6m',30]]){
   const i=product==='dota86_vip_3m'?iPending:mk(product);if(product!=='dota86_vip_3m')await api('/intents',{method:'POST',auth:P,body:i});
   const q=await read(await api('/intents',{method:'POST',auth:P,body:i}));ck(q.body.price===price,product+' quoted at '+price);
   const b=await buy(t1,i);balance-=price;ck(b.body.receipt.price===price&&b.body.snapshot.balance===balance,product+' debits '+price);
   await deliver(b.body.purchaseId);
  }
- ck(balance===16,'four products total 184');
+ ck(balance===150,'three products total 50');
  const iAgain=mk('dota86_vip');await api('/intents',{method:'POST',auth:P,body:iAgain});
- const again=await buy(t1,iAgain);ck(again.body.snapshot.balance===6,'same product can be bought again (16 -> 6)');await deliver(again.body.purchaseId);
- const iShort=mk('dota86_vip_3m');await api('/intents',{method:'POST',auth:P,body:iShort});
- r=await buy(t1,iShort);ck(r.status===409&&r.body.code==='insufficient_balance','insufficient balance refused');
- ck((await read(await api('/snapshot',{auth:t1}))).body.snapshot.balance===6,'balance unchanged after refusal');
+ const again=await buy(t1,iAgain);ck(again.body.snapshot.balance===145,'same product can be bought again (150 -> 145)');await deliver(again.body.purchaseId);
+ // The second account has 20: the 6-month package (30) is out of reach.
+ const iShort=mk('dota86_vip_6m',p2.id);await api('/intents',{method:'POST',auth:P,body:iShort});
+ r=await buy(t2,iShort);ck(r.status===409&&r.body.code==='insufficient_balance','insufficient balance refused');
+ ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===20,'balance unchanged after refusal');
 
  // Technical compensation: void before delivery refunds exactly once.
  const i4=mk('dota86_vip',p2.id);await api('/intents',{method:'POST',auth:P,body:i4});
- r=await buy(t2,i4);const pur4=r.body.purchaseId;ck(r.body.snapshot.balance===10&&r.body.receipt.price===10,'second account debited 10 (20 -> 10)');
+ r=await buy(t2,i4);const pur4=r.body.purchaseId;ck(r.body.snapshot.balance===15&&r.body.receipt.price===5,'second account debited 5 (20 -> 15)');
  const vEv=(await read(await api('/purchases/'+pur4+'/void',{method:'POST',auth:P,body:{}}))).body;
  ck(vEv.action==='void','void fence requested');
  const receipt={purchaseId:pur4,quantity:1,fingerprint:vEv.fingerprint};
