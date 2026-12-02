@@ -104,8 +104,8 @@ try{
  let reviewerCookie=await addAccount('Fixture Reviewer','reviewer@example.invalid');
  cookie=reviewerCookie;const security=await(await req('/conta/seguranca-mfa')).text();ck(security.includes('Senha atual'),'MFA enrollment form');
  const enrollment=await req('/actions/mfa-enable',{password:reviewerPassword});ck(enrollment.ok,'official MFA setup via form');
- const setup=await enrollment.text(),uri=setup.match(/class="mfa-secret">([^<]+)</)?.[1].replaceAll('&amp;','&');ck(!!uri&&uri.startsWith('otpauth://'),'one-time authenticator setup');
- const otp=createOTP(new TextDecoder().decode(base32.decode(new URL(uri).searchParams.get('secret'))));
+ const setup=await enrollment.text(),uri=setup.match(/class="mfa-secret">([^<]+)</)?.[1].replaceAll('&amp;','&');ck(!!uri&&/^[A-Z2-7]+=*$/i.test(uri)&&!uri.includes('otpauth'),'one-time authenticator setup shows only the key');
+ const otp=createOTP(new TextDecoder().decode(base32.decode(uri)));
  const checked=await req('/actions/mfa-verify',{code:await otp.totp()});ck(checked.status===303,'MFA confirmation form');
  reviewerCookie=checked.headers.getSetCookie().find(x=>x.startsWith('mz_lab.session_token=')).split(';',1)[0];
  cookie=reviewerCookie;ck((await req('/actions/signout',{})).status===303,'MFA user signout');

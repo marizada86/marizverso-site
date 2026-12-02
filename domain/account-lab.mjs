@@ -143,7 +143,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
        return {data:session};
      },after:async(session,ctx)=>{
        if(ctx?.path?.startsWith('/callback/')&&db.prepare('SELECT 1 FROM auth_users WHERE id=? AND twoFactorEnabled=1').get(session.userId))
-         db.prepare('INSERT OR IGNORE INTO local_mfa_pending VALUES (?,?,?)').run(session.id,session.userId,Date.now());
+         {try{db.prepare('INSERT OR IGNORE INTO local_mfa_pending VALUES (?,?,?)').run(session.id,session.userId,Date.now())}catch(error){try{db.prepare('DELETE FROM auth_sessions WHERE id=?').run(session.id)}catch{}throw error}}
      }}}
    }
 
@@ -475,7 +475,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(action==='signup'&&input.acceptPrivacy!==true)return reply({ok:false,message:'Leia e aceite o aviso de privacidade.'},400);
    if(action==='mfa-enable'){const existing=await auth.api.getSession({headers:request.headers});if(!existing?.user?.emailVerified||!verifiedIdentity(existing.user.id)||existing.user.twoFactorEnabled)return reply({ok:false},400);
      // Sem senha (só Google): exige login recente, no lugar da senha.
-     if(!hasPassword(existing.user.id)&&Date.now()-new Date(existing.session.createdAt).getTime()>PASSWORDLESS_ENABLE_MS)return reply({ok:false,code:'reauth_required',message:'Entre novamente com o Google e ative em até 10 minutos.'},401);}
+     if(!hasPassword(existing.user.id)&&!(Date.now()-new Date(existing.session.createdAt).getTime()<=PASSWORDLESS_ENABLE_MS))return reply({ok:false,code:'reauth_required',message:'Entre novamente com o Google e ative em até 10 minutos.'},401);}
    if(action==='mfa-verify'){const pre=await auth.api.getSession({headers:request.headers}).catch(()=>null);mfaWasOff=!!pre?.user&&!pre.user.twoFactorEnabled;}
    if(action==='mfa-verify'&&input.trustDevice===true)return reply({ok:false},400);
    if(action==='signin'&&input.oauth_query!==undefined&&!protocolInfo(input.oauth_query))return reply({ok:false},400);
@@ -502,7 +502,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(!data?.session)return reply({ok:false},400);
    if(!data?.user?.twoFactorEnabled||!verifiedIdentity(data.user.id))return reply({ok:false},400);
    db.prepare('INSERT OR IGNORE INTO local_mfa_sessions VALUES (?,?,?)').run(data.session.id,data.user.id,Date.now());
-   if(mfaWasOff)await send('mfa-enabled',data.user).catch(()=>{});
+   if(mfaWasOff)void send('mfa-enabled',data.user).catch(()=>{});
    return new Response(JSON.stringify({ok:true}),{status:200,headers});
   }
   if(action==='signin'&&result.ok){const data=await result.json();const headers=new Headers(result.headers);headers.delete('content-length');const target=protocolReturn(data?.url??data?.redirect_uri);return new Response(JSON.stringify({ok:true,message:'Bem-vindo.',twoFactorRequired:data?.twoFactorRedirect===true,...(target?{authorizationUrl:target}:{})}),{status:result.status,headers});}
