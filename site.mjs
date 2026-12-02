@@ -3,6 +3,7 @@ import {page} from './layout.mjs';
 import {privacyPage,backupPrivacyPage} from './privacy-page.mjs';
 import {createAccountLab,ORIGIN} from './domain/account-lab.mjs';
 import {DEPLOYED,LAB_NOTICE,RUTH_ORIGIN} from './runtime-config.mjs';
+import {FORM_ACTION} from './form-action.mjs';
 import {createWalletLab} from './domain/wallet-lab.mjs';
 import {createRuthLab} from './domain/ruth-lab.mjs';
 import {createPlaytestLab} from './domain/playtest-lab.mjs';
@@ -30,7 +31,7 @@ const hidden=(n,v)=>'<input type="hidden" name="'+n+'" value="'+e(v)+'">';
 // O aplicativo autenticador pede só a chave (secret), não o URI otpauth:// completo.
 const mfaKey=uri=>{try{return new URL(uri).searchParams.get('secret')||uri}catch{return uri}};
 const list=(items,render)=>items.length?'<ul>'+items.map(x=>'<li>'+render(x)+'</li>').join('')+'</ul>':'<p>Sem registros.</p>';
-const html=(s,status=200,headers={})=>new Response(s,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",...headers}});
+const html=(s,status=200,headers={})=>new Response(s,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; "+FORM_ACTION+"; base-uri 'none'; frame-ancestors 'none'",...headers}});
 function redirect(path,authResponse){const h=new Headers({location:path,'cache-control':'no-store'});for(const cookie of authResponse?.headers.getSetCookie()??[])h.append('set-cookie',cookie);return new Response(null,{status:303,headers:h})}
 // F1 (PLAN-LOGIN-GOOGLE-20261201): mensagem por causa. O Better Auth devolve `error=<código>` junto de `err=google`.
 const GOOGLE_CODES=new Set(['account_not_linked','unable_to_create_user','unable_to_create_session','access_denied','state_mismatch','invalid_code','signup_disabled','email_not_found','user_info_is_missing','please_restart_the_process','state_not_found']);
