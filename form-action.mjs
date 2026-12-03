@@ -8,5 +8,5 @@
 // (`rc.DOTA86_ORIGIN` direto faz o webpack do Next falhar o build quando o runtime-config não exporta esse nome.)
 import * as rc from './runtime-config.mjs';
 const optional=name=>rc[name];
-const origins=[...new Set(["'self'",'https://accounts.google.com',optional('RUTH_ORIGIN'),optional('DOTA86_ORIGIN')].filter(Boolean))];
+const origins=[...new Set(["'self'",'https://accounts.google.com',optional('RUTH_ORIGIN'),optional('DOTA86_ORIGIN'),optional('DISCORD_ORIGIN')].filter(Boolean))];
 export const FORM_ACTION='form-action '+origins.join(' ');

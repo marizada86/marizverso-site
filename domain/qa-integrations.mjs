@@ -2,6 +2,7 @@
 // Secrets come from operator-provided files; values are never logged or rendered.
 import { readFileSync } from 'node:fs';
 import { STAGING,PRODUCTION,DEPLOYED } from '../runtime-config.mjs';
+import { parseDiscord } from './discord-link.mjs';
 const emailShape=/^[a-z0-9][a-z0-9._+-]*@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 export const fixtureEmail=email=>typeof email==='string'&&/^[a-z0-9][a-z0-9._+-]*@example\.invalid$/i.test(email);
 // {resend_api_key, from, recipients:[...]} — Resend SMTP (smtp.resend.com:465, user "resend").
@@ -29,7 +30,7 @@ function fromFile(name,parse){
 }
 export function stagingIntegrations(){
  if(!STAGING)throw Error('Staging integrations require staging profile');
- return {realMail:fromFile('MZ_QA_REAL_MAIL_FILE',parseRealMail),google:fromFile('MZ_GOOGLE_OAUTH_FILE',parseGoogle)};
+ return {realMail:fromFile('MZ_QA_REAL_MAIL_FILE',parseRealMail),google:fromFile('MZ_GOOGLE_OAUTH_FILE',parseGoogle),discord:fromFile('MZ_DISCORD_FILE',parseDiscord)};
 }
 export const realEmail=email=>typeof email==='string'&&emailShape.test(email.trim().toLowerCase())&&!fixtureEmail(email.trim())&&email.length<=254;
 // Production (B-004 S-404): {resend_api_key, from}. No allowlist; every real address can receive account mail.
@@ -45,5 +46,5 @@ export function productionIntegrations(){
  if(!PRODUCTION)throw Error('Production integrations require production profile');
  const realMail=fromFile('MZ_MAIL_FILE',parseProductionMail);
  if(!realMail)throw Error('Production requires MZ_MAIL_FILE');
- return {realMail,google:fromFile('MZ_GOOGLE_OAUTH_FILE',parseGoogle)};
+ return {realMail,google:fromFile('MZ_GOOGLE_OAUTH_FILE',parseGoogle),discord:fromFile('MZ_DISCORD_FILE',parseDiscord)};
 }

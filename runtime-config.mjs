@@ -23,6 +23,9 @@ const prodDota86='https://dota86-dev.marizverso.com';
 const configuredDota86=process.env.MZ_DOTA86_ORIGIN;
 if(configuredDota86&&(!DEPLOYED||configuredDota86!==prodDota86))throw Error('Unsupported Dota86 origin');
 export const DOTA86_ORIGIN=DEPLOYED?(configuredDota86||null):'http://127.0.0.1:5173';
+// Vínculo do Discord (Dotinha86): sem MZ_DISCORD_FILE não há página nem origem do Discord no form-action.
+if(process.env.MZ_DISCORD_FILE&&!DEPLOYED)throw Error('MZ_DISCORD_FILE requires a deployed profile');
+export const DISCORD_ORIGIN=process.env.MZ_DISCORD_FILE?'https://discord.com':null;
 // rc6b: Dota86 wallet routes (off by default, D3) and the weekly Marizete renewal while in testing (B-W, D8-D12).
 export const DOTA86_WALLET_ENABLED=process.env.MZ_DOTA86_WALLET_ENABLED==='1';
 if(DOTA86_WALLET_ENABLED&&!DOTA86_ORIGIN)throw Error('Dota86 wallet requires the Dota86 origin');

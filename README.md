@@ -9,3 +9,15 @@ Montado a partir de `Marizverso-2.0-Lote10B-Ruth-Provisionamento-r4` + patch r5 
 
 O site atual (raiz do repositório) continua intacto nesta branch até o cutover (B-005).
 Ruth vive no repositório próprio em `apps/ruth`.
+
+## Discord do Dotinha86 (SPEC-DISCORD-DOTINHA-20261203)
+
+Página `/discord/dotinha`: liga a conta ao Discord (escopo `identify`) e dá o cargo `Membro`. Sem bot ligado.
+
+- `MZ_DISCORD_FILE`: caminho de um JSON só legível pelo serviço, apenas em staging/produção:
+  `{"client_id":"…","client_secret":"…","bot_token":"…","guild_id":"1577995172740988938","invite_url":"https://discord.gg/…"}`
+  (`invite_url` pode ser `null`). Sem a variável, a página e o callback respondem 404.
+- Redirect no Developer Portal, na aplicação do `client_id`: `<origem>/api/auth/discord/callback`.
+- O bot precisa de Gerenciar Cargos e do cargo dele acima de `Membro`.
+- Excluir ou desativar uma conta: antes, tirar o cargo `Membro` no Discord (a tabela apaga em cascata e o ID se perde).
+- Testes: `node verify-discord-link.mjs` (Discord simulado; exige `data/` sem o banco de staging).

@@ -11,6 +11,8 @@ import {createSitePlaytestView} from './domain/site-playtest-view.mjs';
 import {createRankLab} from './domain/rank-lab.mjs';
 import {createAdminLab} from './domain/admin-lab.mjs';
 import {createSessionLab} from './domain/session-lab.mjs';
+import {createDiscordLink,DISCORD_CALLBACK_PATH} from './domain/discord-link.mjs';
+import {discordPage} from './discord-view.mjs';
 import {createRuthWalletLab,RUTH_WALLET_PATH} from './domain/ruth-wallet-lab.mjs';
 import {createDota86WalletLab,DOTA86_WALLET_PATH} from './domain/dota86-wallet-lab.mjs';
 import {createWeeklyReset} from './domain/wallet-weekly-reset.mjs';
@@ -22,7 +24,8 @@ const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:
 let init;
 async function setup(){
  const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),weekly=createWeeklyReset(lab,WEEKLY_RESET),{account:wallet}=createWalletLab(lab,{weekly}),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab,{weekly}),dota86Wallet=createDota86WalletLab(lab,{enabled:DOTA86_WALLET_ENABLED,weekly}),rank=createRankLab(lab),site=createSitePlaytestView(domain);
- return {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
+ const discord=createDiscordLink(lab,{config:lab.discordConfig,origin:ORIGIN});
+ return {discord,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
 }
 const form=(action,fields,button,variant='primary')=>'<form method="post" action="'+action+'">'+fields+'<button class="'+variant+'">'+button+'</button></form>';
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
@@ -82,7 +85,7 @@ export async function handle(req,{viewOnly=false}={}){
  if(req.method==='GET'&&['/local.css','/local.js','/marizete-oficial.png','/marizverso-symbol.png'].includes(path)){
   return new Response(readFileSync(new URL('./public'+path,import.meta.url)),{headers:{'content-type':path.endsWith('.css')?'text/css; charset=utf-8':path.endsWith('.js')?'text/javascript; charset=utf-8':'image/png','cache-control':'no-store'}})
  }
- const {lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
+ const {discord,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
  // Server-to-server Ruth wallet API: bearer/projector credentials only, never cookies or forms.
  if(url.pathname.startsWith(RUTH_WALLET_PATH+'/'))return ruthWallet.handle(req,{delegated:lab.ruthWalletDelegated});
  if(url.pathname.startsWith(DOTA86_WALLET_PATH+'/'))return dota86Wallet.handle(req,{delegated:lab.dota86WalletDelegated});
@@ -105,6 +108,14 @@ export async function handle(req,{viewOnly=false}={}){
  });
  const render=(title,body,status=200)=>{body=localizedBody(body);return viewOnly?{title,body,me:me?{name:me.name,email:me.email}:null,lab:LAB_NOTICE,balance,path,approved:program?.state==='approved',lang,status}:html(page(title,body,me,balance,path,program?.state==='approved',lang),status)};
  const go=(target,response)=>redirect(lang==='en'&&!target.startsWith('/en/')?'/en'+target:target,response);
+ // Vínculo do Discord (Dotinha86): volta do OAuth. A sessão (cookie Lax) precisa ser a mesma que abriu o fluxo.
+ if(path===DISCORD_CALLBACK_PATH){
+  if(!discord.enabled||req.method!=='GET')return json({ok:false},404);
+  const out=me?await discord.callback({userId:me.id,sessionId:await lab.sessionRef(headers),state:url.searchParams.get('state'),code:url.searchParams.get('code'),error:url.searchParams.get('error')}):{result:'expired',lang:'pt'};
+  const response=redirect((out.lang==='en'?'/en':'')+'/discord/dotinha?r='+out.result);
+  response.headers.set('referrer-policy','no-referrer');
+  return response;
+ }
  if(req.method==='POST'){
   if(req.headers.get('origin')!==ORIGIN)return json({ok:false},400);
   let data;try{data=Object.fromEntries(await req.formData())}catch{return render('Confira os campos','<p>Formulário inválido.</p>',400)}
@@ -156,6 +167,17 @@ export async function handle(req,{viewOnly=false}={}){
    out=await authCall('/oauth2/consent',{accept:data.decision==='accept',oauth_query:data.oauth_query});
    if(out.ok){const state=await out.json();const target=lab.protocolReturn(state.url??state.redirect_uri);if(target)return redirect(target,out);}
    return render('Identidade Marizverso','<p>Não foi possível concluir. Inicie novamente no aplicativo.</p>',400);
+  }
+  else if(path==='/actions/discord-link'){
+   if(!discord.enabled)return json({ok:false},404);
+   if(!me)return go('/discord/dotinha');
+   const started=discord.start({userId:me.id,sessionId:await lab.sessionRef(headers),lang});
+   return started.ok?redirect(started.url):go('/discord/dotinha?r='+started.code);
+  }
+  else if(path==='/actions/discord-unlink'){
+   if(!discord.enabled)return json({ok:false},404);
+   if(!me)return go('/discord/dotinha');
+   return go('/discord/dotinha?r='+(await discord.unlink(me.id)).result);
   }
   else if(path==='/actions/mfa-enable'){
    if(!me)return go('/conta');
@@ -357,6 +379,10 @@ export async function handle(req,{viewOnly=false}={}){
  if(path==='/acervo')return render(lang==='en'?'Collection':'Acervo','<section><h2>Histórias, HQs e modelagens</h2><p>Conteúdo completo no próximo lote.</p></section>');
  if(path==='/roblox')return render('Roblox','<section><h2>Nottblox</h2><p>Portfólio completo no próximo lote.</p></section>');
  if(path==='/privacidade'){const p=privacyPage(lang);return render(p.title,p.body);}
+ if(path==='/discord/dotinha'&&discord.enabled){
+  const view=discordPage({L,account:me?await discord.status(me.id):null,result:url.searchParams.get('r'),inviteUrl:discord.inviteUrl});
+  return render(view.title,view.body);
+ }
  if(path==='/privacidade-ruth-backup'){const p=backupPrivacyPage();return render(p.title,p.body);}
  if(path==='/apoiar')return render(L('Apoiar','Support'),'<section><h2>'+L('Em breve','Coming soon')+'</h2><p>'+L('Em breve você poderá apoiar o Marizverso e receber Marizetes.','Soon you will be able to support Marizverso and receive Marizetes.')+'</p></section>');
  if(path==='/carteira'){

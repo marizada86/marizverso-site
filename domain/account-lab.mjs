@@ -61,7 +61,7 @@ function migrate(db,id,sql){
 export async function createAccountLab({qa=false,bootstrap=false,integrations}={}){
  if(integrations&&qa!==true)throw Error('Integration fixtures are QA-only');
  // B-003: staging reads operator files; QA fixtures may inject parsed config and a capturing transport.
- const integ=qa===true?{realMail:null,google:null,transport:null,...integrations}:PRODUCTION&&qa===false?{...productionIntegrations(),transport:null}:STAGING&&qa===false?{...stagingIntegrations(),transport:null}:{realMail:null,google:null,transport:null};
+ const integ=qa===true?{realMail:null,google:null,discord:null,transport:null,...integrations}:PRODUCTION&&qa===false?{...productionIntegrations(),transport:null}:STAGING&&qa===false?{...stagingIntegrations(),transport:null}:{realMail:null,google:null,transport:null};
  // Production: any real address. Staging: only the operator allowlist.
  const realRecipient=email=>typeof email==='string'&&!!integ.realMail&&(PRODUCTION?realEmail(email):integ.realMail.recipients.includes(email.trim().toLowerCase()));
  const allowedEmail=email=>PRODUCTION?realRecipient(email):fixtureEmail(email)||realRecipient(email);
@@ -173,6 +173,8 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  `);
  migrate(db,'0015-dota86-wallet',readFileSync(join(root,'0009_dota86_wallet.sql'),'utf8'));
  migrate(db,'0016-wallet-weekly-reset',readFileSync(join(root,'0010_wallet_weekly_reset.sql'),'utf8'));
+ // 0018 é do depósito Pix (branch feat/deposito-pix).
+ migrate(db,'0019-discord-link',readFileSync(join(root,'0012_discord_link.sql'),'utf8'));
  const auth=betterAuth(options);
  // Dedicated first-run QA operator process only; never available from the web entrypoint.
  let setupEmail=null;
@@ -400,6 +402,11 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(!verifiedIdentity(proof.sub)||identityRevision(proof.sub)!==proof.identity_revision)return null;
    return proof.sub;
  }
+ // Id da sessão já aceita pelo get-session (o vínculo do Discord prende o state do OAuth a ela).
+ async function sessionRef(headers){
+  const data=await auth.api.getSession({headers:new Headers(headers)}).catch(()=>null);
+  return data?.session?.id??null;
+ }
  function protocolInfo(raw){
   if(typeof raw!=='string'||raw.length>4096)return null;
   const q=new URLSearchParams(raw);
@@ -520,5 +527,5 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   }
   return result;
  }
- return {handle,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,dota86WalletStatus,provisionDota86Wallet,dota86WalletDelegated,walletClientOf,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
+ return {handle,sessionRef,discordConfig:integ.discord??null,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,dota86WalletStatus,provisionDota86Wallet,dota86WalletDelegated,walletClientOf,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
 }
