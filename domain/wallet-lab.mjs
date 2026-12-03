@@ -31,7 +31,7 @@ export function createWalletLab(lab,{weekly=null}={}){
  async function overview(headers){
   const id=await actor(headers);if(!id)return fail();
   const payments=db.prepare("SELECT amount_minor,currency,status FROM payment_receipts WHERE user_id=? ORDER BY rowid").all(id);
-  const history=db.prepare('SELECT delta,source,occurred_at FROM wallet_ledger WHERE user_id=? ORDER BY rowid').all(id);
+  const history=db.prepare("SELECT l.delta,l.source,l.occurred_at,p.product FROM wallet_ledger l LEFT JOIN dota86_wallet_purchases p ON p.debit_id=l.id OR p.debit_id=l.reverses_id WHERE l.user_id=? ORDER BY l.rowid").all(id);
   const rights=db.prepare("SELECT p.name,p.kind,e.source FROM entitlements e JOIN catalog_products p ON p.id=e.product_id WHERE e.user_id=? AND e.revoked_at IS NULL ORDER BY p.sku").all(id);
   return {ok:true,balance:amount(id),unit:'Marizete',payments,history,rights};
  }

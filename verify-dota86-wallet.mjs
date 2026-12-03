@@ -9,6 +9,8 @@ delete process.env.MZ_LOCAL_WEB_QA;
 const {createAccountLab,ORIGIN,STAGING_DB,LOCAL_DB}=await import('./domain/account-lab.mjs');
 const {createAdminLab}=await import('./domain/admin-lab.mjs');
 const {createDota86WalletLab,DOTA86_WALLET_PATH,intentFingerprint,PRICES}=await import('./domain/dota86-wallet-lab.mjs');
+const {createWalletLab}=await import('./domain/wallet-lab.mjs');
+const {ledgerLabel}=await import('./domain/ledger-label.mjs');
 import {createOTP} from '@better-auth/utils/otp';
 import {base32} from '@better-auth/utils/base32';
 import {randomBytes,createHash,randomUUID} from 'node:crypto';
@@ -149,6 +151,14 @@ try{
  ck((await read(await api('/purchases/'+pur4+'/void-ack',{method:'POST',auth:P,body:receipt}))).body.state==='compensated','compensation idempotent');
  ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===20,'refund restores 20 exactly once');
  ck((await api('/projections/'+vEv.eventId+'/ack',{method:'POST',auth:P,body:receipt})).status===409,'compensated purchase cannot be delivered');
+
+ // Extrato legível (B-005): compra e estorno pelo nome, com a duração; o resto como está.
+ const sheet=createWalletLab(lab).account,pt=(a)=>a;
+ const labels=async u=>(await sheet.overview(H(u.cookie))).history.map(x=>ledgerLabel(x,pt));
+ const l1=await labels(p1),l2=await labels(p2);
+ ck(['Dotinha+ · 30 dias','Dotinha+ · 90 dias','Dotinha+ · 180 dias'].every(x=>l1.includes(x))&&!l1.some(x=>x.startsWith('dota86-')),'statement names the three Dotinha+ products');
+ ck(l2.includes('Dotinha+ · 30 dias')&&l2.includes('Estorno Dotinha+ · 30 dias'),'statement names purchase and refund');
+ ck(l1.length===lab.db.prepare('SELECT count(*) n FROM wallet_ledger WHERE user_id=?').get(p1.id).n,'statement keeps one line per entry');
 
  ck(lab.db.prepare('SELECT count(*) n FROM wallet_ledger l LEFT JOIN wallet_balances b ON b.user_id=l.user_id WHERE b.balance<0').get().n===0,'no negative balance');
  ck(lab.db.prepare('PRAGMA foreign_key_check').all().length===0,'database constraints');
