@@ -42,13 +42,26 @@ function chart(snaps,key,L){
   +s.map(p=>'<circle r="3" fill="currentColor" cx="'+x(p)+'" cy="'+y(p)+'"><title>'+p.day+': '+p.value+'</title></circle>').join('')).join('');
  return '<svg class="metrics-chart" viewBox="0 0 '+w+' '+h+'" role="img" aria-label="'+esc(key)+'">'+shapes+'</svg><p class="muted">'+all[0].day+' → '+all.at(-1).day+' · '+L('máximo','maximum')+' '+Math.max(...values)+'</p>';
 }
-export function metricsBody({snaps,L,configured,metric,notice,refreshForm,now}){
+// PLAN-MZ-ADMIN-PAINEL B-002. Discord is counted by the Central itself; players_24h comes from the newest game snapshot
+// (a rolling window, so never from the last closed day) and is always shown with the time it was measured.
+function peopleCards({latest,L,discord,now}){
+ const none='<span class="muted">'+L('sem medição','not measured')+'</span>';
+ const count=latest?.metrics.players_24h,measured=typeof count==='number';
+ const at=measured?new Date(Date.parse(latest.generated_at)-3*3600_000).toISOString():'';
+ const when=measured?'<span class="muted">'+L('medido em ','measured ')+at.slice(8,10)+'/'+at.slice(5,7)+' '+at.slice(11,16)+L(' (Brasília)',' (Brasília time)')+'</span>':'';
+ const old=measured&&now-Date.parse(latest.generated_at)>3600_000?'<span class="muted">'+L('Mais de 1 h atrás: use Atualizar agora.','More than 1 h old: use Refresh now.')+'</span>':'';
+ const cards=(discord?'<div><dt>'+L('Discord vinculado (conta Marizverso)','Discord linked (Marizverso account)')+'</dt><dd>'+discord.linked+' '+L('de','of')+' '+discord.total+' <span class="muted">'+L('contas confirmadas','verified accounts')+'</span></dd></div>':'')
+  +'<div><dt>'+L('Jogaram nas últimas 24 h (Dota86)','Played in the last 24 h (Dota86)')+'</dt><dd>'+(measured?count+' '+when+old:none)+'</dd></div>';
+ return '<dl class="metrics-kpis">'+cards+'</dl>';
+}
+export function metricsBody({snaps,L,configured,metric,notice,refreshForm,now,discord}){
  const closed=snaps.filter(s=>!s.partial),shown=closed.at(-1)??snaps.at(-1),latest=snaps.at(-1);
  const value=(v,hidden)=>hidden?'<span class="muted">'+L('oculto (poucos casos)','hidden (too few cases)')+'</span>':v===null||v===undefined?'<span class="muted">'+L('sem medição','not measured')+'</span>':String(v);
  const note=notice?'<p class="notice" role="status">'+esc(notice)+'</p>':'';
  const head='<p>'+L('Só números agregados. Área da administração.','Aggregated numbers only. Administration area.')+'</p><p class="notice">Dota86 · '+L('ambiente de teste: os dados podem ser zerados.','test environment: data may be reset.')+'</p>'+note
   +(configured?refreshForm:'<p class="muted">'+L('Consulta ao jogo não configurada neste servidor.','Game query is not configured on this server.')+'</p>');
- if(!shown)return '<section>'+head+'<p>'+L('Sem dados ainda.','No data yet.')+'</p></section>';
+ const people=peopleCards({latest,L,discord,now});
+ if(!shown)return '<section>'+head+people+'<p>'+L('Sem dados ainda.','No data yet.')+'</p></section>';
  const hours=Math.round((now-Date.parse(latest.generated_at))/3600_000);
  const freshness=hours>72?L('parado','stopped'):hours>36?L('velho','stale'):L('em dia','fresh');
  const kpis=[['dau',L('Ativos no dia','Daily active')],['matches.pve',L('Combates PvE','PvE matches')],['funnel.first_pve_win',L('Novos que venceram 1 PvE','New players with a PvE win')]];
@@ -57,6 +70,7 @@ export function metricsBody({snaps,L,configured,metric,notice,refreshForm,now}){
  const rankHtml=rank?'<h2>'+(rank.scale==='mmr'?L('Faixas do MMR','MMR bands'):L('Faixas da pontuação','Rating bands'))+'</h2><table class="metrics-table"><tbody>'
   +rank.rows.map(([id,pt,en])=>'<tr><th scope="row">'+esc(en?L(pt,en):pt)+'</th><td>'+value(rank.map[id],(rank.map._suppressed??[]).includes(id))+'</td></tr>').join('')+'</tbody></table>':'';
  return '<section>'+head+'<p class="muted">'+L('Dia mostrado: ','Day shown: ')+shown.period.day+(shown.partial?' ('+L('em andamento','in progress')+')':'')+' · '+L('atualizado há ','updated ')+Math.max(0,hours)+' h'+L('',' ago')+' · '+freshness+'</p>'
+  +people+'<p class="muted">'+L('Abaixo, os números do dia mostrado.','Below, numbers for the day shown.')+'</p>'
   +'<dl class="metrics-kpis">'+kpis.map(([k,label])=>'<div><dt>'+label+'</dt><dd>'+value(read(shown,k))+'</dd></div>').join('')+'</dl>'
   +'<h2>'+L('Série de 30 dias','30-day series')+': '+esc(key)+'</h2>'+chart(snaps,key,L)+rankHtml
   +'<h2>'+L('Todas as métricas do dia','All metrics for the day')+'</h2><table class="metrics-table"><tbody>'

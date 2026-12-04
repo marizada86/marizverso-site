@@ -313,7 +313,7 @@ export async function handle(req,{viewOnly=false}={}){
   const title=L('Métricas','Metrics');
   if(!await staff.isAdmin(headers))return render(title,'<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
   const r=url.searchParams.get('r'),notice={ok:L('Dados atualizados.','Data refreshed.'),wait:L('Espere um minuto antes de atualizar de novo.','Wait a minute before refreshing again.'),falha:L('Não foi possível atualizar. O que já estava guardado continua.','Could not refresh. Stored data was kept.')}[r];
-  return render(title,metricsBody({snaps:metrics.list(),L,configured:metrics.configured,metric:url.searchParams.get('m'),notice,refreshForm:form('/actions/metrics-refresh','',L('Atualizar agora','Refresh now'),'secondary'),now:metrics.now()}));
+  return render(title,metricsBody({snaps:metrics.list(),L,configured:metrics.configured,metric:url.searchParams.get('m'),notice,refreshForm:form('/actions/metrics-refresh','',L('Atualizar agora','Refresh now'),'secondary'),now:metrics.now(),discord:metrics.discord()}));
  }
  if(path==='/conta/carteira-admin'){
   const team=await staff.team(headers);
