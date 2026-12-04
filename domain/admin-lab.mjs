@@ -27,6 +27,7 @@ export function createAdminLab(lab){
  function audit(actorId,action,subjectType,subjectId,at){
   db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actorId,action,subjectType,subjectId,at,randomUUID(),'accepted');
  }
+ const isAdmin=async headers=>!!await actor(headers,'admin');
  async function reviewQueue(headers){
   // Decisão do dono (2026-12-01): só conta admin lista e decide pedidos de playtest. 'playtest_reviewer' segue valendo
   // apenas para feedback/rank (playtest-lab, rank-lab, session-lab).
@@ -96,5 +97,5 @@ export function createAdminLab(lab){
    return {ok:true,changed:true,amount};
   }).immediate();
  }
- return {reviewQueue,decide,team,setTeamRole,history,grantCredits,staffMfaPending};
+ return {isAdmin,reviewQueue,decide,team,setTeamRole,history,grantCredits,staffMfaPending};
 }

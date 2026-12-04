@@ -11,6 +11,8 @@ import {createPlaytestLab} from './domain/playtest-lab.mjs';
 import {createSitePlaytestView} from './domain/site-playtest-view.mjs';
 import {createRankLab} from './domain/rank-lab.mjs';
 import {createAdminLab} from './domain/admin-lab.mjs';
+import {createMetricsLab} from './domain/metrics-lab.mjs';
+import {metricsBody} from './domain/metrics-view.mjs';
 import {createSessionLab} from './domain/session-lab.mjs';
 import {createDiscordLink,DISCORD_CALLBACK_PATH} from './domain/discord-link.mjs';
 import {discordPage} from './discord-view.mjs';
@@ -26,7 +28,8 @@ let init;
 async function setup(){
  const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),weekly=createWeeklyReset(lab,WEEKLY_RESET),{account:wallet}=createWalletLab(lab,{weekly}),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab,{weekly}),dota86Wallet=createDota86WalletLab(lab,{enabled:DOTA86_WALLET_ENABLED,weekly}),rank=createRankLab(lab),site=createSitePlaytestView(domain);
  const discord=createDiscordLink(lab,{config:lab.discordConfig,origin:ORIGIN});
- return {discord,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
+ const metrics=createMetricsLab(lab);
+ return {discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
 }
 const form=(action,fields,button,variant='primary')=>'<form method="post" action="'+action+'">'+fields+'<button class="'+variant+'">'+button+'</button></form>';
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
@@ -86,7 +89,7 @@ export async function handle(req,{viewOnly=false}={}){
  if(req.method==='GET'&&['/local.css','/local.js','/marizete-oficial.png','/marizverso-symbol.png'].includes(path)){
   return new Response(readFileSync(new URL('./public'+path,import.meta.url)),{headers:{'content-type':path.endsWith('.css')?'text/css; charset=utf-8':path.endsWith('.js')?'text/javascript; charset=utf-8':'image/png','cache-control':'no-store'}})
  }
- const {discord,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
+ const {discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
  // Server-to-server Ruth wallet API: bearer/projector credentials only, never cookies or forms.
  if(url.pathname.startsWith(RUTH_WALLET_PATH+'/'))return ruthWallet.handle(req,{delegated:lab.ruthWalletDelegated});
  if(url.pathname.startsWith(DOTA86_WALLET_PATH+'/'))return dota86Wallet.handle(req,{delegated:lab.dota86WalletDelegated});
@@ -225,6 +228,11 @@ export async function handle(req,{viewOnly=false}={}){
    // One-time response to the authorized operator, never in a page/RSC payload or server log.
    return new Response(JSON.stringify({client_id:result.clientId,client_secret:result.clientSecret,issuer:result.issuer,wallet_resource:result.resource,projector_secret:result.projectorSecret},null,2),{status:200,headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="ruth-wallet-client.json"','cache-control':'no-store, private','pragma':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
   }
+  else if(path==='/actions/metrics-refresh'){
+   if(!await staff.isAdmin(headers))return render(L('Métricas','Metrics'),'<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
+   const v=await metrics.refresh();
+   return go('/conta/metricas?r='+(v.ok?'ok':v.code==='wait'?'wait':'falha'));
+  }
   else if(path==='/actions/admin-credit'){
    const v=await staff.grantCredits(headers,data.email,Number(data.amount),data.request,data.note||undefined);
    if(v.ok)return go('/conta/carteira-admin?ok=1');
@@ -291,6 +299,12 @@ export async function handle(req,{viewOnly=false}={}){
   const roleSelect='<label>'+L('Papel','Role')+'<select name="role" required>'+['staff','playtest_reviewer','ruth_moderator'].map(r=>'<option value="'+r+'">'+roleLabels[r]+'</option>').join('')+'</select></label>';
   const rows=staffMembers.length?'<ul class="team-list">'+staffMembers.map(m=>'<li><div><strong>'+e(m.name)+'</strong> <span class="muted">'+e(m.email)+'</span> '+mfaChip(m)+'</div><div class="role-chips">'+m.roles.map(r=>'<span class="chip">'+e(roleLabels[r]??r)+'</span>'+(r==='admin'?'':form('/actions/team-role',hidden('email',m.email)+hidden('role',r)+hidden('mode','revoke'),L('Remover','Remove'),'secondary'))).join('')+'</div></li>').join('')+'</ul>':'<p class="muted">'+L('Ninguém tem papel da equipe ainda.','No one has a team role yet.')+'</p>';
   return render(L('Papéis da equipe','Team roles'),(okMsg?'<p role="status" class="status">'+okMsg+'</p>':'')+(errMsg?'<p class="auth-error" role="alert">'+errMsg+'</p>':'')+'<section><h2>'+L('Conceder papel','Grant role')+'</h2><p class="muted">'+L('A pessoa precisa ter conta confirmada e verificação em duas etapas ativa. Cada mudança fica na auditoria.','The person needs a verified account with two-step verification on. Every change is audited.')+'</p>'+form('/actions/team-role',input('email',L('E-mail da conta','Account e-mail'),'email')+roleSelect+hidden('mode','grant'),L('Conceder','Grant'))+'</section><section><h2>'+L('Equipe atual','Current team')+'</h2>'+rows+'</section><p><a href="/conta?secao=equipe">'+L('Voltar para a conta','Back to account')+'</a></p>');
+ }
+ if(path==='/conta/metricas'){
+  const title=L('Métricas','Metrics');
+  if(!await staff.isAdmin(headers))return render(title,'<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
+  const r=url.searchParams.get('r'),notice={ok:L('Dados atualizados.','Data refreshed.'),wait:L('Espere um minuto antes de atualizar de novo.','Wait a minute before refreshing again.'),falha:L('Não foi possível atualizar. O que já estava guardado continua.','Could not refresh. Stored data was kept.')}[r];
+  return render(title,metricsBody({snaps:metrics.list(),L,configured:metrics.configured,metric:url.searchParams.get('m'),notice,refreshForm:form('/actions/metrics-refresh','',L('Atualizar agora','Refresh now'),'secondary'),now:metrics.now()}));
  }
  if(path==='/conta/carteira-admin'){
   const team=await staff.team(headers);
@@ -368,7 +382,7 @@ export async function handle(req,{viewOnly=false}={}){
    carteira:'<section><h2>'+L('Carteira','Wallet')+'</h2><p class="balance-large">'+marizetes(balance)+'</p><p>'+L('Marizetes são a moeda do Marizverso, usada em conteúdos e apps como o Ruth e o Dotinha+. Não há transferência nem saque.','Marizetes are the Marizverso currency, used for content and apps such as Ruth and Dotinha+. No transfers or withdrawals.')+'</p><a class="button primary" href="/carteira">'+L('Ver histórico e catálogo','View history and catalog')+'</a></section>',
    playtest:'<section><h2>Playtest</h2><p>'+L('O programa Playtest dá acesso antecipado aos jogos do Marizverso em troca de relatos sobre o que você jogou.','The Playtest program gives early access to Marizverso games in exchange for reports on what you played.')+'</p><p>'+L('Situação','Status')+': <strong>'+e(ptLabel)+'</strong></p>'+(program?.canRequest?form('/actions/apply','<label class="check"><input type="checkbox" name="accept" value="yes" required> '+L('Aceito as regras do programa.','I accept the program rules.')+'</label>',L('Solicitar participação','Apply')):'')+(program?.state==='approved'?'<a class="button primary" href="/playtest">'+L('Acessar área Playtest','Open Playtest area')+'</a>':'')+'</section>',
    privacidade:'<section><h2>'+L('Placar público','Public leaderboard')+'</h2><p>'+(alias?L('Você aparece no placar público como ','You appear on the public leaderboard as ')+'<strong>'+e(alias)+'</strong>.':L('Você não aparece no placar público.','You do not appear on the public leaderboard.'))+'</p><p class="muted">'+L('Só o pseudônimo e a pontuação são públicos; seu nome e e-mail nunca aparecem.','Only the alias and score are public; your name and email never appear.')+'</p>'+form('/actions/alias',input('alias',L('Pseudônimo','Alias'),'text',alias?'value="'+e(alias)+'"':'')+'<label class="check"><input type="checkbox" name="consent" value="yes"'+(alias?' checked':'')+'> '+L('Aceito aparecer no placar público','I agree to appear publicly')+'</label>',L('Salvar preferência','Save preference'))+'</section>',
-   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest (administração)','Review Playtest applications (admin)')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
+   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li><li><a href="/conta/metricas">'+L('Métricas dos jogos','Game metrics')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest (administração)','Review Playtest applications (admin)')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
   };
   return render(L('Minha Conta','My Account'),weeklyBanner+staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
  }

@@ -82,3 +82,6 @@ select{font:inherit;padding:10px;border:1px solid #8998ae;border-radius:5px;back
 .role-chips form{margin:0}
 .role-chips button{padding:5px 10px;font-size:.85rem}
 .legal{line-height:1.6}.legal h2{margin-top:1.6em;font-size:1.2rem}.legal li{margin:6px 0}
+.metrics-kpis{display:flex;flex-wrap:wrap;gap:24px}.metrics-kpis dd{margin:0;font-size:1.6rem}
+.metrics-chart{width:100%;max-width:640px;height:auto;border-bottom:1px solid #33435c}
+.metrics-table{width:100%;border-collapse:collapse}.metrics-table th{text-align:left;font-weight:400;overflow-wrap:anywhere}.metrics-table th,.metrics-table td{padding:6px 0;border-bottom:1px solid #33435c}.metrics-table td{text-align:right}
