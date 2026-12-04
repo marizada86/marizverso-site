@@ -176,6 +176,7 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
  // 0018 é do depósito Pix (branch feat/deposito-pix).
  migrate(db,'0019-discord-link',readFileSync(join(root,'0012_discord_link.sql'),'utf8'));
  migrate(db,'0020-metrics',readFileSync(join(root,'0013_metrics.sql'),'utf8'));
+ migrate(db,'0021-dota86-perks',readFileSync(join(root,'0014_dota86_perks.sql'),'utf8'));
  const auth=betterAuth(options);
  // Dedicated first-run QA operator process only; never available from the web entrypoint.
  let setupEmail=null;

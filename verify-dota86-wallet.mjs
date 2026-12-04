@@ -103,7 +103,10 @@ try{
  ck((await api('/intents',{method:'POST',auth:P,body:{...i0,extra:1}})).status===400,'unknown field refused');
 
  // Three products, quoted and debited at the Marizverso prices (PLAN-DOTA86-023: 5 a month, 15 for 3 months, 30 for 6, no discount).
- ck(JSON.stringify(PRICES)===JSON.stringify({dota86_vip:5,dota86_vip_3m:15,dota86_vip_6m:30}),'price table 5/15/30');
+ ck(PRICES.dota86_vip===5&&PRICES.dota86_vip_3m===15&&PRICES.dota86_vip_6m===30,'price table 5/15/30');
+ const perkIds=Object.keys(PRICES).filter(p=>p.startsWith('dota86_perk_'));
+ ck(perkIds.length===19&&Object.keys(PRICES).length===22&&perkIds.every(p=>PRICES[p]===1&&p.length<=30),'19 perks at 1 Marizete, nothing else for sale');
+ ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_perk_nada')}})).status===409,'unknown perk refused');
  ck(!Object.hasOwn(PRICES,'dota86_vip_12m'),'no 12-month product');
  ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_vip_12m')}})).status===409,'12-month product refused');
  r=await read(await api('/intents',{method:'POST',auth:P,body:i0}));ck(r.status===200&&r.body.price===5&&r.body.currency==='Marizetes','vip intent quoted at 5');
@@ -152,15 +155,38 @@ try{
  ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===20,'refund restores 20 exactly once');
  ck((await api('/projections/'+vEv.eventId+'/ack',{method:'POST',auth:P,body:receipt})).status===409,'compensated purchase cannot be delivered');
 
+ // Melhoria por 1 Marizete (PLAN-DOTA86-038): compra, entrega e estorno com os mesmos passos da assinatura.
+ const perk=mk('dota86_perk_open_all',p2.id);
+ r=await read(await api('/intents',{method:'POST',auth:P,body:perk}));ck(r.status===200&&r.body.price===1,'perk intent quoted at 1');
+ r=await buy(t2,perk);ck(r.status===202&&r.body.receipt.price===1&&r.body.snapshot.balance===19,'perk purchase debits 1 (20 -> 19)');
+ await deliver(r.body.purchaseId);
+ const slot=mk('dota86_perk_deck_slots',p2.id);await api('/intents',{method:'POST',auth:P,body:slot});
+ r=await buy(t2,slot);const purSlot=r.body.purchaseId;
+ const sv=(await read(await api('/purchases/'+purSlot+'/void',{method:'POST',auth:P,body:{}}))).body;
+ await api('/purchases/'+purSlot+'/void-ack',{method:'POST',auth:P,body:{purchaseId:purSlot,quantity:1,fingerprint:sv.fingerprint}});
+ ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===19,'perk refund restores the Marizete');
+
  // Extrato legível (B-005): compra e estorno pelo nome, com a duração; o resto como está.
  const sheet=createWalletLab(lab).account,pt=(a)=>a;
  const labels=async u=>(await sheet.overview(H(u.cookie))).history.map(x=>ledgerLabel(x,pt));
  const l1=await labels(p1),l2=await labels(p2);
  ck(['Dotinha+ · 30 dias','Dotinha+ · 90 dias','Dotinha+ · 180 dias'].every(x=>l1.includes(x))&&!l1.some(x=>x.startsWith('dota86-')),'statement names the three Dotinha+ products');
  ck(l2.includes('Dotinha+ · 30 dias')&&l2.includes('Estorno Dotinha+ · 30 dias'),'statement names purchase and refund');
+ ck(l2.includes('Dotinha86 · Mãos extras')&&l2.includes('Estorno Dotinha86 · Novo deck')&&l2.includes('Dotinha86 · Novo deck'),'statement names the perks and their refund');
  ck(l1.length===lab.db.prepare('SELECT count(*) n FROM wallet_ledger WHERE user_id=?').get(p1.id).n,'statement keeps one line per entry');
 
  ck(lab.db.prepare('SELECT count(*) n FROM wallet_ledger l LEFT JOIN wallet_balances b ON b.user_id=l.user_id WHERE b.balance<0').get().n===0,'no negative balance');
+ // Migração 0021 sobre um banco que já tem compra (produção tem): nada se perde e o CHECK novo vale.
+ {const D=(await import('better-sqlite3')).default,{readFileSync}=await import('node:fs'),sql=f=>readFileSync(new URL('./domain/'+f,import.meta.url),'utf8'),m=new D(':memory:');
+  m.pragma('foreign_keys=ON');m.exec('CREATE TABLE site_users(id TEXT PRIMARY KEY);CREATE TABLE wallet_ledger(id TEXT PRIMARY KEY)');m.exec(sql('0009_dota86_wallet.sql'));
+  const h='a'.repeat(64);m.exec("INSERT INTO site_users VALUES ('u');INSERT INTO wallet_ledger VALUES ('d')");
+  m.prepare("INSERT INTO dota86_purchase_intents VALUES ('i','u','dota86_vip',1,?,1,1)").run(h);
+  m.prepare("INSERT INTO dota86_wallet_purchases VALUES ('p','i','u','dota86_vip',1,?,'d','delivered',1,1)").run(h);
+  m.transaction(()=>m.exec(sql('0014_dota86_perks.sql'))).immediate();
+  const add=(id,product)=>{try{m.prepare('INSERT INTO dota86_purchase_intents VALUES (?,?,?,1,?,1,1)').run(id,'u',product,h);return true}catch{return false}};
+  ck(m.prepare('SELECT count(*) n FROM dota86_purchase_intents').get().n===1&&m.prepare('SELECT count(*) n FROM dota86_wallet_purchases').get().n===1&&m.prepare('PRAGMA foreign_key_check').all().length===0,'migration keeps existing purchases');
+  ck(add('j','dota86_perk_sure')&&!add('k','outra_coisa'),'migrated table accepts perks and nothing foreign');
+  let orphan=false;try{m.exec("DELETE FROM dota86_purchase_intents WHERE id='i'")}catch{orphan=true}ck(orphan,'purchases still reference the intents');m.close();}
  ck(lab.db.prepare('PRAGMA foreign_key_check').all().length===0,'database constraints');
  console.log(JSON.stringify({status:'PASS_DOTA86_WALLET_PROTOCOL',count:checks.length,checks}));
 }catch(e){console.error('FAIL_DOTA86_WALLET',JSON.stringify({last:checks.at(-1),message:e.message?.slice(0,300)}));process.exitCode=1}
