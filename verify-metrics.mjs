@@ -40,6 +40,14 @@ try{
  ck(segments([a,b,c],'dau').length===2,'line breaks when data is reset');
  ck(segments([a,c],'dau').length===2,'line breaks on a missing day');
 
+ // cartões do B-002
+ const partial=validateEnvelope(envelope(brtDay(NOW),{players_24h:3})),closedDay=validateEnvelope(envelope('2026-12-09',{players_24h:null}));
+ const cards=body([closedDay,partial]);
+ ck(partial.metrics.players_24h===3&&cards.includes('últimas 24 h')&&/<dd>3 <span class="muted">medido em 10\/12 12:00/.test(cards),'24 h card reads the newest snapshot, with its time');
+ ck(!cards.includes('use Atualizar agora'),'fresh value has no warning');
+ ck(metricsBody({snaps:[partial],L:pt,configured:true,refreshForm:'',now:NOW+2*3600_000}).includes('use Atualizar agora'),'old value warns');
+ ck(body([old]).includes('últimas 24 h')&&body([old]).includes('sem medição'),'game without the key shows not measured');
+ ck(metricsBody({snaps:[],L:pt,configured:true,refreshForm:'',now:NOW,discord:{linked:2,total:10}}).includes('<dd>2 de 10 '),'Discord card shown even without game data');
  // coletor
  let mode='ok',calls=[],clock=NOW;
  const fetchImpl=async(url,options)=>{
@@ -91,6 +99,12 @@ try{
  const page=await visit('/conta/metricas',op.cookie),text=await page.text();
  ck(page.status===200&&text.includes('ambiente de teste'),'admin with MFA sees the panel');
  ck(text.includes('não configurada')&&!text.includes('/actions/metrics-refresh'),'unconfigured server shows no refresh button');
+ ck(text.includes('<dd>0 de 2 '),'no link yet: 0 of the verified accounts');
+ lab.db.prepare('INSERT INTO discord_links VALUES (?,?,?,?,?)').run(player.id,'123456789012345678','Fixture',Date.now(),null);
+ ck(createMetricsLab(lab,{config:null}).discord().linked===0,'unconfirmed link does not count');
+ lab.db.prepare('UPDATE discord_links SET role_granted_at=?').run(Date.now());
+ const linked=await(await visit('/conta/metricas',op.cookie)).text();
+ ck(linked.includes('<dd>1 de 2 ')&&!linked.includes('123456789012345678')&&!linked.includes('Fixture'),'confirmed link counted, no identity shown');
  ck((await visit('/en/conta/metricas',op.cookie)).status===200,'English page');
  ck((await visit('/actions/metrics-refresh',op.cookie,'POST')).headers.get('location')==='/conta/metricas?r=falha','refresh without configuration fails quietly');
  console.log(JSON.stringify({result:'PASS',checks:checks.length}));

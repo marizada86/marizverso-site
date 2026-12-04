@@ -81,17 +81,22 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
    if(url && new URL(url).origin!==ORIGIN)throw Error('Fixture URL required');
    if(realRecipient(user.email)){
      // Allowlisted operator address in QA: real delivery through Resend.
-     const subject={verification:'Marizverso — confirme seu e-mail',reset:'Marizverso — redefinição de senha','existing-account-notice':'Marizverso — você já tem uma conta','mfa-enabled':'Marizverso — verificação em duas etapas ativada'}[kind];
+     const subject={verification:'Marizverso — confirme seu e-mail',reset:'Marizverso — redefinição de senha','existing-account-notice':'Marizverso — você já tem uma conta','mfa-enabled':'Marizverso — verificação em duas etapas ativada','admin-changed':'Marizverso — mudança nos administradores'}[kind];
      if(!subject)throw Error('Delivery unavailable');
-     const body={verification:'Para confirmar seu e-mail na conta Marizverso, abra o link abaixo (válido por 20 minutos):',reset:'Para escolher uma nova senha da conta Marizverso, abra o link abaixo (válido por 20 minutos):','existing-account-notice':'Alguém tentou criar uma conta Marizverso com este e-mail, mas ele já está cadastrado. Se foi você, entre ou recupere a senha.','mfa-enabled':'A verificação em duas etapas foi ativada na sua conta Marizverso. Se não foi você, entre em contato com a equipe imediatamente.'}[kind];
-     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+(kind==='mfa-enabled'?'':'\n\nSe você não pediu isso, ignore esta mensagem.')+(STAGING?'\n\nAmbiente de homologação (dev.marizverso.com).':'')});
+     const body={verification:'Para confirmar seu e-mail na conta Marizverso, abra o link abaixo (válido por 20 minutos):',reset:'Para escolher uma nova senha da conta Marizverso, abra o link abaixo (válido por 20 minutos):','existing-account-notice':'Alguém tentou criar uma conta Marizverso com este e-mail, mas ele já está cadastrado. Se foi você, entre ou recupere a senha.','mfa-enabled':'A verificação em duas etapas foi ativada na sua conta Marizverso. Se não foi você, entre em contato com a equipe imediatamente.','admin-changed':'A lista de administradores da conta Marizverso mudou e este aviso vai para os administradores e para a conta afetada. Confira em Papéis da equipe. Se a mudança não era esperada, aja imediatamente.'}[kind];
+     await realTransport.sendMail({from:integ.realMail.from,to:user.email,subject,text:body+(url?'\n\n'+url:'')+(kind==='mfa-enabled'||kind==='admin-changed'?'':'\n\nSe você não pediu isso, ignore esta mensagem.')+(STAGING?'\n\nAmbiente de homologação (dev.marizverso.com).':'')});
      return;
    }
    if(smtp){
-     const subject={verification:'Marizverso QA - confirmação',reset:'Marizverso QA - recuperação','existing-account-notice':'Marizverso QA - conta existente','mfa-enabled':'Marizverso QA - 2FA ativada'}[kind];
+     const subject={verification:'Marizverso QA - confirmação',reset:'Marizverso QA - recuperação','existing-account-notice':'Marizverso QA - conta existente','mfa-enabled':'Marizverso QA - 2FA ativada','admin-changed':'Marizverso QA - administradores'}[kind];
      if(!subject)throw Error('Test delivery unavailable');
      await smtp.sendMail({from:'noreply@example.invalid',to:user.email,subject,text:'Mensagem sintética de homologação. '+(url??'Use o fluxo normal da conta central.')});
    }else inbox.push(Object.freeze({kind,recipient:user.email,url:url??null}));
+ };
+ // Warns every current admin and the affected account. A delivery failure never undoes or blocks the change.
+ const notifyAdminChange=async targetId=>{
+   const users=db.prepare("SELECT u.email_normalized AS email FROM site_users u WHERE u.id=? OR u.id IN (SELECT user_id FROM active_role_grants WHERE role='admin')").all(targetId);
+   for(const u of users)void send('admin-changed',u).catch(()=>{});
  };
  const verifiedIdentity=id=>!!db.prepare("SELECT 1 FROM site_users WHERE id=? AND status='active' AND email_verified_at IS NOT NULL").get(id);
  // PLAN-LOGIN-GOOGLE F2b: conta só com Google (sem senha) ativa o autenticador sem senha, mas só com login recente.
@@ -529,5 +534,5 @@ export async function createAccountLab({qa=false,bootstrap=false,integrations}={
   }
   return result;
  }
- return {handle,sessionRef,discordConfig:integ.discord??null,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,dota86WalletStatus,provisionDota86Wallet,dota86WalletDelegated,walletClientOf,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
+ return {handle,sessionRef,notifyAdminChange,discordConfig:integ.discord??null,inbox,db,allowedEmail,googleEnabled:!!integ.google,realMailEnabled:!!integ.realMail,protocolInfo,protocolReturn,provisionRuthIdentity,rotateRuthIdentity,ruthProvisionStatus,dota86Status,provisionDota86,dota86WalletStatus,provisionDota86Wallet,dota86WalletDelegated,walletClientOf,ruthWalletStatus,provisionRuthWallet,ruthWalletDelegated,...(bootstrap?{beginInitialQaAdminSetup,completeInitialQaAdminSetup}:{}),...(qa===true?{fixtureFramework:auth}:{}),close:()=>{inbox.length=0;db.close()}};
 }

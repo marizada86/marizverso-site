@@ -71,5 +71,7 @@ export function createMetricsLab(lab,{config=metricsConfigFromEnv(),fetchImpl=fe
  }
  const list=(days=30)=>db.prepare("SELECT payload FROM metrics_snapshots WHERE game_id='dota86' AND env=? AND day>=? ORDER BY day")
   .all(METRICS_ENV,brtDay(now()-days*DAY_MS)).map(r=>JSON.parse(r.payload));
- return {configured:!!config,refresh,list,now};
+ // Counts only: no name or Discord id leaves the table. Linked means the role was confirmed.
+ const discord=()=>db.prepare("SELECT count(l.user_id) AS linked,count(*) AS total FROM site_users u LEFT JOIN discord_links l ON l.user_id=u.id AND l.role_granted_at IS NOT NULL WHERE u.status='active' AND u.email_verified_at IS NOT NULL").get();
+ return {configured:!!config,refresh,list,now,discord};
 }

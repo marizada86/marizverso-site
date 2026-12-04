@@ -6,6 +6,8 @@ const scopedRoles=new Set(['staff','playtest_reviewer','ruth_moderator']);
 const transitions={pending:new Set(['approved','rejected']),approved:new Set(['revoked']),rejected:new Set([]),revoked:new Set([])};
 const reasons=new Set(['requirements_met','requirements_not_met','participation_ended','scope_changed']);
 const timestamp=()=>Date.now();
+// PLAN-MZ-ADMIN-PAINEL B-001: changing who is admin needs a two-step sign-in at most this old.
+const RECENT_MFA_MS=10*60*1000;
 const fail=()=>({ok:false,message:'Operação indisponível ou fora do escopo.'});
 export function createAdminLab(lab){
  const db=lab.db;
@@ -72,6 +74,44 @@ export function createAdminLab(lab){
    return {ok:true,changed:true};
   }).immediate();
  }
+ // Bootstrap admins (granted_by NULL: nobody in the panel granted them) can never be removed from the panel.
+ const founder=userId=>!!db.prepare("SELECT 1 FROM site_role_grants WHERE user_id=? AND role='admin' AND granted_by IS NULL AND revoked_at IS NULL").get(userId);
+ async function admins(headers){
+  const id=await actor(headers,'admin');
+  if(!id)return fail();
+  const rows=db.prepare("SELECT u.id,u.display_name AS name,u.email_normalized AS email FROM active_role_grants g JOIN site_users u ON u.id=g.user_id WHERE g.role='admin' ORDER BY u.display_name").all();
+  return {ok:true,rows:rows.map(r=>({...r,self:r.id===id,founder:founder(r.id)}))};
+ }
+ // The only way to grant or remove 'admin'. The e-mail is typed twice; no self-change, so one admin always remains.
+ async function setAdmin(headers,email,confirmation,mode){
+  const refuse=code=>({ok:false,code});
+  const id=await actor(headers,'admin');
+  if(!id)return refuse('denied');
+  const clean=v=>typeof v==='string'?v.trim().toLowerCase():'';
+  const target=clean(email);
+  if(!['grant','revoke'].includes(mode))return refuse('denied');
+  if(!target||target!==clean(confirmation))return refuse('confirm');
+  const sessionId=await lab.sessionRef(new Headers(headers));
+  const verified=sessionId?db.prepare('SELECT verified_at FROM local_mfa_sessions WHERE user_id=? AND session_id=?').get(id,sessionId):null;
+  if(!verified||timestamp()-verified.verified_at>RECENT_MFA_MS)return refuse('stale');
+  const out=db.transaction(()=>{
+   if(!stillAuthorized(id,'admin'))return refuse('denied');
+   const user=db.prepare("SELECT id FROM site_users WHERE email_normalized=? AND status='active' AND email_verified_at IS NOT NULL").get(target);
+   if(!user)return refuse('account');
+   if(user.id===id)return refuse('self');
+   if(mode==='grant'&&!staffReady(user.id))return refuse('mfa');
+   if(mode==='revoke'&&founder(user.id))return refuse('founder');
+   const existing=db.prepare("SELECT id FROM site_role_grants WHERE user_id=? AND role='admin' AND revoked_at IS NULL").get(user.id);
+   const now=timestamp();
+   if(mode==='grant'&&!existing)db.prepare('INSERT INTO site_role_grants VALUES (?,?,?,?,?,NULL)').run(randomUUID(),user.id,'admin',id,now);
+   else if(mode==='revoke'&&existing)db.prepare('UPDATE site_role_grants SET revoked_at=? WHERE id=?').run(now,existing.id);
+   else return {ok:true,changed:false};
+   audit(id,'role.'+mode+'.admin','account',user.id,now);
+   return {ok:true,changed:true,targetId:user.id};
+  }).immediate();
+  if(out.changed)await lab.notifyAdminChange(out.targetId);
+  return {ok:out.ok,code:out.code,changed:out.changed};
+ }
  async function history(headers){
   const id=await actor(headers,'admin');
   if(!id)return fail();
@@ -97,5 +137,5 @@ export function createAdminLab(lab){
    return {ok:true,changed:true,amount};
   }).immediate();
  }
- return {isAdmin,reviewQueue,decide,team,setTeamRole,history,grantCredits,staffMfaPending};
+ return {isAdmin,reviewQueue,decide,team,setTeamRole,admins,setAdmin,history,grantCredits,staffMfaPending};
 }
