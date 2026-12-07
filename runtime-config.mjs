@@ -29,6 +29,8 @@ export const DISCORD_ORIGIN=process.env.MZ_DISCORD_FILE?'https://discord.com':nu
 // rc6b: Dota86 wallet routes (off by default, D3) and the weekly Marizete renewal while in testing (B-W, D8-D12).
 export const DOTA86_WALLET_ENABLED=process.env.MZ_DOTA86_WALLET_ENABLED==='1';
 if(DOTA86_WALLET_ENABLED&&!DOTA86_ORIGIN)throw Error('Dota86 wallet requires the Dota86 origin');
+// Conversão de Marizetes em Diamantes (PLAN-DOTA86-073): desligada por padrão; só vale com a carteira do Dota86 ligada.
+export const DOTA86_DIAMONDS_ENABLED=process.env.MZ_DOTA86_DIAMONDS==='1';
 const resetAmount=process.env.MZ_WALLET_RESET_AMOUNT===undefined?100:Number(process.env.MZ_WALLET_RESET_AMOUNT);
 if(!Number.isSafeInteger(resetAmount)||resetAmount<1||resetAmount>10000)throw Error('Invalid weekly reset amount');
 // Test clock: never in production (it would let anyone's deployment pretend a Thursday).

@@ -5,6 +5,7 @@
 import {PERK_NAMES,PERK_PRICE} from './dota86-perks.mjs';
 import {createHash,randomUUID,timingSafeEqual} from 'node:crypto';
 import {assertCandidate} from './account-lab.mjs';
+import {originBalances} from './wallet-origin.mjs';
 
 export const DOTA86_WALLET_PATH='/api/internal/dota86-wallet/v1';
 // Prices are the Marizverso side of the contract; the Dota86 mirrors them in economy.MARIZETE_PRODUCTS.
@@ -12,6 +13,11 @@ export const DOTA86_WALLET_PATH='/api/internal/dota86-wallet/v1';
 // the 12-month product no longer exists (an intent for it is refused as invalid_product).
 export const PRICES=Object.freeze({dota86_vip:3,dota86_vip_3m:9,dota86_vip_6m:18,
  ...Object.fromEntries(Object.keys(PERK_NAMES).map(p=>[p,PERK_PRICE]))});
+// Conversão em Diamantes (PLAN-DOTA86-073): 1 Marizete por Diamante, só de ida; fora da tabela de preços porque a
+// quantidade varia. A Central só debita e comprova; o saldo de Diamantes é do jogo.
+export const DIAMOND_PRODUCT='dota86_diamonds';
+export const MAX_CONVERSION=32767;
+const priceOf=intent=>intent.product===DIAMOND_PRODUCT?intent.quantity:PRICES[intent.product];
 const INTENT_TTL=15*60_000;
 
 export class WalletError extends Error{constructor(code,status=400){super(code);this.code=code;this.status=status}}
@@ -30,8 +36,11 @@ function strict(input,fields){
 // Must match Dota86 wallet.fingerprint: sha256 of compact JSON [intentId, subject, product, quantity], non-ASCII kept.
 export function intentFingerprint(i){return sha(JSON.stringify([i.id,i.subject,i.product,i.quantity]))}
 
-export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,weekly=null}={}){
+// `diamonds` liga a conversão (MZ_DOTA86_DIAMONDS, desligada por padrão). `funding` é a origem que este ambiente
+// consome: 'sandbox' (dota86-dev, só saldo não pago) ou 'paid' (jogo novo, só saldo pago). Hoje só existe o sandbox.
+export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,weekly=null,diamonds=false,funding='sandbox'}={}){
  const db=lab.db;assertCandidate(db);
+ if(funding!=='sandbox'&&funding!=='paid')throw Error('Invalid wallet funding');
  const limits=new Map();
  function limit(key,max,windowMs){
   const t=now(),entry=limits.get(key);
@@ -44,6 +53,10 @@ export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,week
  const balance=id=>db.prepare('SELECT balance FROM wallet_balances WHERE user_id=?').get(id)?.balance??0;
  const audit=(actor,action,type,subject)=>db.prepare('INSERT INTO audit_events VALUES (?,?,?,?,?,?,?,?)').run(randomUUID(),actor,action,type,subject,now(),randomUUID(),'accepted');
  const walletEvent=(user,purchase,state)=>db.prepare('INSERT INTO dota86_wallet_events VALUES (?,?,?,?,?)').run(randomUUID(),user,purchase,state,now());
+ const spendable=id=>originBalances(db,id)[funding==='paid'?'paid':'free'];
+ const fundingOf=intentId=>db.prepare('SELECT funding FROM dota86_conversion_funding WHERE intent_id=?').get(intentId)?.funding;
+ // Só a conversão leva `funding`; os outros produtos respondem exatamente como antes.
+ const origin=intent=>intent.product===DIAMOND_PRODUCT?{funding:fundingOf(intent.id)}:{};
 
  function snapshot(userId){
   weekly?.ensure(userId);
@@ -51,7 +64,8 @@ export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,week
    const ledger=db.prepare('SELECT count(*) n FROM wallet_ledger WHERE user_id=?').get(userId).n;
    const events=db.prepare('SELECT count(*) n FROM dota86_wallet_events WHERE user_id=?').get(userId).n;
    const receipts=db.prepare('SELECT id,delta,source,occurred_at AS at FROM wallet_ledger WHERE user_id=? ORDER BY rowid DESC LIMIT 20').all(userId);
-   return {accountId:userId,revision:ledger+events,currency:'Marizetes',balance:balance(userId),receipts};
+   // `convertible`: quanto este ambiente pode converter agora. Só aparece com a conversão ligada.
+   return {accountId:userId,revision:ledger+events,currency:'Marizetes',balance:balance(userId),receipts,...(diamonds?{convertible:spendable(userId)}:{})};
   });
  }
 
@@ -65,19 +79,24 @@ export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,week
  function register(input){
   const d=strict(input,['intentId','subject','product','quantity','fingerprint','expiresAt']);
   const t=now();
-  const intent={id:uuid(d.intentId),subject:text(d.subject,255),product:Object.hasOwn(PRICES,d.product)?d.product:fail('invalid_product',409),quantity:d.quantity===1?1:fail('invalid'),
+  const conversion=d.product===DIAMOND_PRODUCT;
+  // O jogo novo ('paid') só converte: assinatura e melhorias por Marizetes não existem lá.
+  const sold=conversion?diamonds:funding==='sandbox'&&Object.hasOwn(PRICES,d.product);
+  const intent={id:uuid(d.intentId),subject:text(d.subject,255),product:sold?d.product:fail('invalid_product',409),
+   quantity:conversion?integer(d.quantity,1,MAX_CONVERSION):d.quantity===1?1:fail('invalid'),
    fingerprint:typeof d.fingerprint==='string'&&/^[0-9a-f]{64}$/.test(d.fingerprint)?d.fingerprint:fail('invalid'),expires:integer(d.expiresAt,t+1,t+INTENT_TTL+5000)};
   if(intent.fingerprint!==intentFingerprint(intent))fail('intent_conflict',409);
   return atomic(()=>{
    const old=db.prepare('SELECT * FROM dota86_purchase_intents WHERE id=?').get(intent.id);
    if(old){
-    if(old.fingerprint!==intent.fingerprint||old.subject!==intent.subject)fail('intent_conflict',409);
+    if(old.fingerprint!==intent.fingerprint||old.subject!==intent.subject||(conversion&&fundingOf(old.id)!==funding))fail('intent_conflict',409);
     if(!db.prepare('SELECT 1 FROM dota86_wallet_purchases WHERE intent_id=?').get(intent.id))db.prepare('UPDATE dota86_purchase_intents SET expires=? WHERE id=?').run(intent.expires,intent.id);
    }else{
     if(!verified.get(intent.subject))fail('invalid_subject',409);
     db.prepare('INSERT INTO dota86_purchase_intents VALUES (?,?,?,?,?,?,?)').run(intent.id,intent.subject,intent.product,intent.quantity,intent.fingerprint,intent.expires,t);
+    if(conversion)db.prepare('INSERT INTO dota86_conversion_funding VALUES (?,?)').run(intent.id,funding);
    }
-   return {intentId:intent.id,price:PRICES[intent.product],currency:'Marizetes',expiresAt:intent.expires};
+   return {intentId:intent.id,price:priceOf(intent),currency:'Marizetes',expiresAt:intent.expires,...origin(intent)};
   });
  }
 
@@ -85,13 +104,13 @@ export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,week
  function event(p,eventId){
   const intent=db.prepare('SELECT * FROM dota86_purchase_intents WHERE id=?').get(p.intent_id);
   const id=eventId??db.prepare('SELECT id FROM dota86_wallet_outbox WHERE purchase_id=?').get(p.id).id;
-  // Exactly the 8 fields the Dota86 client accepts (EVENT_FIELDS).
+  // Exactly the 8 fields the Dota86 client accepts (EVENT_FIELDS); a conversion adds `funding`.
   return {eventId:id,purchaseId:p.id,intentId:intent.id,subject:intent.subject,product:intent.product,quantity:p.quantity,fingerprint:p.fingerprint,
-   action:p.state==='void_pending'||p.state==='compensated'?'void':'apply'};
+   action:p.state==='void_pending'||p.state==='compensated'?'void':'apply',...origin(intent)};
  }
  function result(userId,p){
   const debit=db.prepare('SELECT delta FROM wallet_ledger WHERE id=?').get(p.debit_id);
-  return {purchaseId:p.id,intentId:p.intent_id,state:p.state,receipt:{id:p.debit_id,price:-debit.delta,currency:'Marizetes'},snapshot:snapshot(userId)};
+  return {purchaseId:p.id,intentId:p.intent_id,state:p.state,receipt:{id:p.debit_id,price:-debit.delta,currency:'Marizetes',...origin({id:p.intent_id,product:p.product})},snapshot:snapshot(userId)};
  }
 
  function purchase(userId,input){
@@ -104,11 +123,16 @@ export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,week
    const existing=db.prepare('SELECT id FROM dota86_wallet_purchases WHERE intent_id=?').get(intent.id);
    if(existing){db.prepare('INSERT INTO dota86_wallet_idempotency VALUES (?,?,?,?)').run(userId,key,intent.id,existing.id);return existing.id}
    if(intent.expires<=now())fail('intent_expired',409);
+   // Cotação que este ambiente não vende mais (conversão desligada, ou cotada para outra origem) conta como vencida:
+   // é o código que o jogo já entende para desfazer a confirmação, sem débito.
+   const conversion=intent.product===DIAMOND_PRODUCT;
+   if(conversion?!diamonds||fundingOf(intent.id)!==funding:funding!=='sandbox')fail('intent_expired',409);
    // One delivery in flight per account: a second purchase waits for the first to be delivered or compensated.
    if(db.prepare("SELECT 1 FROM dota86_wallet_purchases WHERE user_id=? AND state IN ('pending_delivery','void_pending')").get(userId))fail('purchase_pending',409);
-   const price=PRICES[intent.product];
+   const price=priceOf(intent);
    ensureWallet(userId);
-   if(balance(userId)<price)fail('insufficient_balance',409);
+   // O saldo da outra origem não entra na conta: para este ambiente, ele não existe.
+   if(spendable(userId)<price)fail('insufficient_balance',409);
    const id=randomUUID(),debitId=randomUUID(),t=now();
    db.prepare("INSERT INTO wallet_ledger VALUES (?,?,?,'purchase',?,?,?,NULL,NULL)").run(debitId,userId,-price,'dota86-purchase:'+id,userId,t);
    db.prepare("INSERT INTO dota86_wallet_purchases VALUES (?,?,?,?,?,?,?,'pending_delivery',?,?)").run(id,intent.id,userId,intent.product,intent.quantity,intent.fingerprint,debitId,t,t);

@@ -2,6 +2,10 @@
 import {PERK_NAMES} from './dota86-perks.mjs';
 const DOTA86_DAYS=Object.freeze({dota86_vip:30,dota86_vip_3m:90,dota86_vip_6m:180});
 export function ledgerLabel(row,L){
+ if(row.product==='dota86_diamonds'){
+  const diamonds='Dotinha86 · '+L('Diamantes','Diamonds');
+  return row.source==='refund'?L('Estorno','Refund')+' '+diamonds:diamonds;
+ }
  if(Object.hasOwn(PERK_NAMES,row.product)){
   const perk='Dotinha86 · '+L(...PERK_NAMES[row.product]);
   return row.source==='refund'?L('Estorno','Refund')+' '+perk:perk;

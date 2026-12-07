@@ -21,3 +21,16 @@ Página `/discord/dotinha`: liga a conta ao Discord (escopo `identify`) e dá o 
 - O bot precisa de Gerenciar Cargos e do cargo dele acima de `Membro`.
 - Excluir ou desativar uma conta: antes, tirar o cargo `Membro` no Discord (a tabela apaga em cascata e o ID se perde).
 - Testes: `node verify-discord-link.mjs` (Discord simulado; exige `data/` sem o banco de staging).
+
+## Diamantes do Dotinha86 (SPEC-DOTA86-DIAMANTES-20261207)
+
+Conversão de Marizetes em Diamantes, 1 para 1, só de ida. A Central debita e comprova; o saldo de Diamantes é do jogo.
+
+- `MZ_DOTA86_DIAMONDS=1` liga a conversão. Sem a variável ela fica desligada: a cotação de `dota86_diamonds` é recusada.
+  Só vale com `MZ_DOTA86_WALLET_ENABLED=1`.
+- Origem do saldo: só pagamento real é "pago". O ambiente de teste consome apenas o não pago; os outros usos da
+  carteira consomem o não pago primeiro (`domain/wallet-origin.mjs`).
+- Desligar: cotação aberta vira `intent_expired`; o que já foi debitado continua sendo entregue.
+- Antes de voltar a uma versão anterior da Central: desligar a chave e conferir que não há conversão em
+  `pending_delivery` nem `void_pending` (a versão anterior entrega o evento sem a origem e o jogo recusa).
+- Testes: `node verify-dota86-diamonds.mjs` (exige `data/` sem o banco de staging).
