@@ -1,6 +1,6 @@
 // rc6b (PLAN-MZ-FECHAMENTO-20261201 B-D1): Dota86 wallet protocol on the 2.0 Central, end to end with the official provider
 // (synthetic QA database only). Exercises the contract the Dota86 client uses (api/game/wallet.py): intent, confirmation,
-// outbox lease, ack, technical void; three products (rc6e: 5/15/30, no 12-month); the DOTA86_WALLET_ENABLED switch; service vs delegated credentials.
+// outbox lease, ack, technical void; three products (B-004: 3/9/18, no 12-month); the DOTA86_WALLET_ENABLED switch; service vs delegated credentials.
 process.env.MZ_RUNTIME_PROFILE='staging';
 process.env.MZ_PUBLIC_ORIGIN='https://dev.marizverso.com';
 process.env.MZ_RUTH_ORIGIN='https://dev-ruth.marizverso.com';
@@ -55,7 +55,7 @@ try{
 
  // Credits (D2): admin only, audited.
  await admin.grantCredits(H(op.cookie),p1.email,200,randomUUID());
- await admin.grantCredits(H(op.cookie),p2.email,20,randomUUID());
+ await admin.grantCredits(H(op.cookie),p2.email,17,randomUUID());
 
  // Official authorization code flow for the Dota86 wallet resource (what the Dota86 requests).
  const scope='openid profile email wallet:read dota86:purchase',callback='https://dota86-dev.marizverso.com/api/auth/federation/callback';
@@ -102,22 +102,22 @@ try{
  ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_vip_99m')}})).status===409,'unknown product refused');
  ck((await api('/intents',{method:'POST',auth:P,body:{...i0,extra:1}})).status===400,'unknown field refused');
 
- // Three products, quoted and debited at the Marizverso prices (PLAN-DOTA86-023: 5 a month, 15 for 3 months, 30 for 6, no discount).
- ck(PRICES.dota86_vip===5&&PRICES.dota86_vip_3m===15&&PRICES.dota86_vip_6m===30,'price table 5/15/30');
+ // Three products, quoted and debited at the Marizverso prices (PLAN-DOTA86-060: 3 a month, 9 for 3 months, 18 for 6, no discount).
+ ck(PRICES.dota86_vip===3&&PRICES.dota86_vip_3m===9&&PRICES.dota86_vip_6m===18,'price table 3/9/18');
  const perkIds=Object.keys(PRICES).filter(p=>p.startsWith('dota86_perk_'));
  ck(perkIds.length===19&&Object.keys(PRICES).length===22&&perkIds.every(p=>PRICES[p]===1&&p.length<=30),'19 perks at 1 Marizete, nothing else for sale');
  ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_perk_nada')}})).status===409,'unknown perk refused');
  ck(!Object.hasOwn(PRICES,'dota86_vip_12m'),'no 12-month product');
  ck((await api('/intents',{method:'POST',auth:P,body:{...mk('dota86_vip_12m')}})).status===409,'12-month product refused');
- r=await read(await api('/intents',{method:'POST',auth:P,body:i0}));ck(r.status===200&&r.body.price===5&&r.body.currency==='Marizetes','vip intent quoted at 5');
+ r=await read(await api('/intents',{method:'POST',auth:P,body:i0}));ck(r.status===200&&r.body.price===3&&r.body.currency==='Marizetes','vip intent quoted at 3');
  ck((await read(await api('/intents',{method:'POST',auth:P,body:i0}))).status===200,'intent registration idempotent');
 
  const key=randomUUID();
  r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key}}));
- ck(r.status===202&&r.body.state==='pending_delivery'&&r.body.receipt.price===5&&r.body.snapshot.balance===195&&r.body.snapshot.accountId===p1.id,'vip purchase debits 5 (200 -> 195)');
+ ck(r.status===202&&r.body.state==='pending_delivery'&&r.body.receipt.price===3&&r.body.snapshot.balance===197&&r.body.snapshot.accountId===p1.id,'vip purchase debits 3 (200 -> 197)');
  const pur0=r.body.purchaseId;
- r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===195,'same key returns same purchase');
- r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key:randomUUID()}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===195,'other key never double-debits');
+ r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===197,'same key returns same purchase');
+ r=await read(await api('/purchases',{method:'POST',auth:t1,body:{intentId:i0.intentId,key:randomUUID()}}));ck(r.body.purchaseId===pur0&&r.body.snapshot.balance===197,'other key never double-debits');
  ck((await api('/purchases/'+pur0,{auth:t2})).status===404,'other account cannot see purchase');
  // One delivery in flight per account.
  const iPending=mk('dota86_vip_3m');await api('/intents',{method:'POST',auth:P,body:iPending});
@@ -128,43 +128,43 @@ try{
  ck((await api('/projections/'+ev0.eventId+'/ack',{method:'POST',auth:P,body:{purchaseId:ev0.purchaseId,quantity:2,fingerprint:ev0.fingerprint}})).status===409,'mismatched receipt refused');
  ck((await api('/purchases/'+pur0+'/void',{method:'POST',auth:P,body:{}})).status===409,'delivered purchase cannot be voided');
 
- // 3 and 6 months, then the same product again (repeatable): 195 - 15 - 30 = 150.
- let balance=195;
- for(const [product,price] of [['dota86_vip_3m',15],['dota86_vip_6m',30]]){
+ // 3 and 6 months, then the same product again (repeatable): 197 - 9 - 18 = 170.
+ let balance=197;
+ for(const [product,price] of [['dota86_vip_3m',9],['dota86_vip_6m',18]]){
   const i=product==='dota86_vip_3m'?iPending:mk(product);if(product!=='dota86_vip_3m')await api('/intents',{method:'POST',auth:P,body:i});
   const q=await read(await api('/intents',{method:'POST',auth:P,body:i}));ck(q.body.price===price,product+' quoted at '+price);
   const b=await buy(t1,i);balance-=price;ck(b.body.receipt.price===price&&b.body.snapshot.balance===balance,product+' debits '+price);
   await deliver(b.body.purchaseId);
  }
- ck(balance===150,'three products total 50');
+ ck(balance===170,'three products total 30');
  const iAgain=mk('dota86_vip');await api('/intents',{method:'POST',auth:P,body:iAgain});
- const again=await buy(t1,iAgain);ck(again.body.snapshot.balance===145,'same product can be bought again (150 -> 145)');await deliver(again.body.purchaseId);
- // The second account has 20: the 6-month package (30) is out of reach.
+ const again=await buy(t1,iAgain);ck(again.body.snapshot.balance===167,'same product can be bought again (170 -> 167)');await deliver(again.body.purchaseId);
+ // The second account has 17: the 6-month package (18) is out of reach.
  const iShort=mk('dota86_vip_6m',p2.id);await api('/intents',{method:'POST',auth:P,body:iShort});
  r=await buy(t2,iShort);ck(r.status===409&&r.body.code==='insufficient_balance','insufficient balance refused');
- ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===20,'balance unchanged after refusal');
+ ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===17,'balance unchanged after refusal');
 
  // Technical compensation: void before delivery refunds exactly once.
  const i4=mk('dota86_vip',p2.id);await api('/intents',{method:'POST',auth:P,body:i4});
- r=await buy(t2,i4);const pur4=r.body.purchaseId;ck(r.body.snapshot.balance===15&&r.body.receipt.price===5,'second account debited 5 (20 -> 15)');
+ r=await buy(t2,i4);const pur4=r.body.purchaseId;ck(r.body.snapshot.balance===14&&r.body.receipt.price===3,'second account debited 3 (17 -> 14)');
  const vEv=(await read(await api('/purchases/'+pur4+'/void',{method:'POST',auth:P,body:{}}))).body;
  ck(vEv.action==='void','void fence requested');
  const receipt={purchaseId:pur4,quantity:1,fingerprint:vEv.fingerprint};
  ck((await read(await api('/purchases/'+pur4+'/void-ack',{method:'POST',auth:P,body:receipt}))).body.state==='compensated','compensation applied');
  ck((await read(await api('/purchases/'+pur4+'/void-ack',{method:'POST',auth:P,body:receipt}))).body.state==='compensated','compensation idempotent');
- ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===20,'refund restores 20 exactly once');
+ ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===17,'refund restores 17 exactly once');
  ck((await api('/projections/'+vEv.eventId+'/ack',{method:'POST',auth:P,body:receipt})).status===409,'compensated purchase cannot be delivered');
 
  // Melhoria por 1 Marizete (PLAN-DOTA86-038): compra, entrega e estorno com os mesmos passos da assinatura.
  const perk=mk('dota86_perk_open_all',p2.id);
  r=await read(await api('/intents',{method:'POST',auth:P,body:perk}));ck(r.status===200&&r.body.price===1,'perk intent quoted at 1');
- r=await buy(t2,perk);ck(r.status===202&&r.body.receipt.price===1&&r.body.snapshot.balance===19,'perk purchase debits 1 (20 -> 19)');
+ r=await buy(t2,perk);ck(r.status===202&&r.body.receipt.price===1&&r.body.snapshot.balance===16,'perk purchase debits 1 (17 -> 16)');
  await deliver(r.body.purchaseId);
  const slot=mk('dota86_perk_deck_slots',p2.id);await api('/intents',{method:'POST',auth:P,body:slot});
  r=await buy(t2,slot);const purSlot=r.body.purchaseId;
  const sv=(await read(await api('/purchases/'+purSlot+'/void',{method:'POST',auth:P,body:{}}))).body;
  await api('/purchases/'+purSlot+'/void-ack',{method:'POST',auth:P,body:{purchaseId:purSlot,quantity:1,fingerprint:sv.fingerprint}});
- ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===19,'perk refund restores the Marizete');
+ ck((await read(await api('/snapshot',{auth:t2}))).body.snapshot.balance===16,'perk refund restores the Marizete');
 
  // Extrato legível (B-005): compra e estorno pelo nome, com a duração; o resto como está.
  const sheet=createWalletLab(lab).account,pt=(a)=>a;
