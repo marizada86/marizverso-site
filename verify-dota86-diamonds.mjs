@@ -1,12 +1,14 @@
 // Conversão de Marizetes em Diamantes (PLAN-DOTA86-073), de ponta a ponta com o provedor oficial e banco sintético:
 // chave desligada por padrão, cotação por quantidade, recibo e evento com a origem, repetição sem novo débito, estorno
-// à origem, renovação semanal, separação entre saldo pago e não pago, extrato e migração.
+// à origem, renovação semanal, separação entre saldo pago e não pago, extrato, encerramento das vendas antigas
+// (SPEC-DOTA86-ENCERRAR-ANTIGAS-20261208) e migração.
 process.env.MZ_RUNTIME_PROFILE='staging';
 process.env.MZ_PUBLIC_ORIGIN='https://dev.marizverso.com';
 process.env.MZ_RUTH_ORIGIN='https://dev-ruth.marizverso.com';
 process.env.MZ_DOTA86_ORIGIN='https://dota86-dev.marizverso.com';
 delete process.env.MZ_LOCAL_WEB_QA;
 delete process.env.MZ_DOTA86_DIAMONDS;
+delete process.env.MZ_DOTA86_LEGACY_CLOSED;
 const {createAccountLab,ORIGIN,STAGING_DB,LOCAL_DB}=await import('./domain/account-lab.mjs');
 const {createAdminLab}=await import('./domain/admin-lab.mjs');
 const {createDota86WalletLab,DOTA86_WALLET_PATH,DIAMOND_PRODUCT,MAX_CONVERSION,intentFingerprint,PRICES}=await import('./domain/dota86-wallet-lab.mjs');
@@ -14,8 +16,9 @@ const {createWeeklyReset}=await import('./domain/wallet-weekly-reset.mjs');
 const {createWalletLab}=await import('./domain/wallet-lab.mjs');
 const {originBalances}=await import('./domain/wallet-origin.mjs');
 const {ledgerLabel}=await import('./domain/ledger-label.mjs');
-const {DOTA86_DIAMONDS_ENABLED}=await import('./runtime-config.mjs');
+const {DOTA86_DIAMONDS_ENABLED,DOTA86_LEGACY_CLOSED}=await import('./runtime-config.mjs');
 import {createOTP} from '@better-auth/utils/otp';
+import {execFileSync} from 'node:child_process';
 import {base32} from '@better-auth/utils/base32';
 import {randomBytes,createHash,randomUUID} from 'node:crypto';
 import {existsSync,readFileSync,renameSync} from 'node:fs';
@@ -217,7 +220,42 @@ try{
  const l1=await labels(p1);
  ck(l1.includes('Dotinha86 · Diamantes')&&l1.includes('Estorno Dotinha86 · Diamantes')&&!l1.includes('Dotinha86 · undefined'),'statement names conversion and refund');
 
- // 10. Migration over a database that already has purchases, written the way the previous version writes (rollback).
+ // 10. Closing the old sales (SPEC-DOTA86-ENCERRAR-ANTIGAS-20261208): no new quote, everything already started goes on.
+ const configured=value=>execFileSync(process.execPath,['--input-type=module','-e',"console.log((await import('./runtime-config.mjs')).DOTA86_LEGACY_CLOSED)"],{cwd:new URL('.',import.meta.url),env:{...process.env,...(value===undefined?{}:{MZ_DOTA86_LEGACY_CLOSED:value})},encoding:'utf8'}).trim();
+ ck(DOTA86_LEGACY_CLOSED===false&&configured()==='false','MZ_DOTA86_LEGACY_CLOSED unset means open');
+ ck(configured('1')==='true'&&configured('0')==='false'&&configured('true')==='false','only the value 1 closes');
+ const selling=environment({diamonds:true}),closed=environment({diamonds:true,legacyClosed:true}),nothing=environment({legacyClosed:true});
+ const perk=Object.keys(PRICES).find(p=>p.startsWith('dota86_perk_'));
+ const openQuote=make(p1.id,1,'dota86_vip_3m'),leftToExpire=make(p1.id,1,'dota86_vip'),debited=make(p2.id,1,perk);
+ for(const i of [openQuote,leftToExpire,debited])ck((await selling.quote(i)).status===200,'quoted before closing: '+i.product);
+ r=await selling.confirm(t2,debited);ck(r.status===202&&r.body.state==='pending_delivery','debited before closing');
+ const pendingId=r.body.purchaseId;
+ const stored=()=>lab.db.prepare('SELECT count(*) n FROM dota86_purchase_intents').get().n,expiry=i=>lab.db.prepare('SELECT expires FROM dota86_purchase_intents WHERE id=?').get(i.intentId).expires;
+ const intentsBefore=stored(),refusedOnes=Object.keys(PRICES).map(p=>make(p1.id,1,p));
+ for(const i of refusedOnes){r=await closed.quote(i);ck(r.status===409&&r.body.code==='invalid_product','closed: new quote refused '+i.product)}
+ ck(stored()===intentsBefore,'closed: a refused quote records nothing');
+ const expiresBefore=expiry(openQuote);
+ r=await closed.quote({...openQuote,expiresAt:openQuote.expiresAt+60_000});
+ ck(r.status===409&&r.body.code==='invalid_product'&&expiry(openQuote)===expiresBefore,'closed: an open quote cannot be renewed');
+ const left=(await closed.snapshot(t1)).balance;
+ r=await closed.confirm(t1,openQuote);
+ ck(r.status===202&&keys(r.body.receipt)==='currency,id,price'&&r.body.receipt.price===PRICES.dota86_vip_3m&&r.body.snapshot.balance===left-PRICES.dota86_vip_3m,'closed: an open quote can still be confirmed');
+ const lastOld=r.body.purchaseId;
+ ck((await closed.confirm(t1,openQuote)).body.purchaseId===lastOld,'closed: repeating returns the same purchase');
+ const lastEvent=await closed.deliver(lastOld);ck(keys(lastEvent)==='action,eventId,fingerprint,intentId,product,purchaseId,quantity,subject','closed: old product is still delivered');
+ ck((await closed.api('/purchases/'+lastOld,{auth:t1})).body.state==='delivered','closed: receipt can be read');
+ ck((await closed.confirm(t2,debited)).body.purchaseId===pendingId,'closed: a purchase debited earlier is returned');
+ const beforeVoid=(await closed.snapshot(t2)).balance;
+ await closed.cancel(pendingId);ck((await closed.snapshot(t2)).balance===beforeVoid+PRICES[perk],'closed: technical void still refunds');
+ lab.db.prepare('UPDATE dota86_purchase_intents SET expires=1 WHERE id=?').run(leftToExpire.intentId);
+ r=await closed.confirm(t1,leftToExpire);ck(r.status===409&&r.body.code==='intent_expired','closed: what was left open expires as usual');
+ const conversionWhileClosed=make(p1.id,2);
+ ck((await closed.quote(conversionWhileClosed)).body.funding==='sandbox','closed: conversion is still quoted');
+ r=await closed.confirm(t1,conversionWhileClosed);ck(r.status===202,'closed: conversion still debits');await closed.deliver(r.body.purchaseId);
+ ck((await nothing.quote(make(p1.id,2))).body.code==='invalid_product'&&(await nothing.quote(make(p1.id,1,'dota86_vip'))).body.code==='invalid_product','closed with conversion off: nothing for sale');
+ r=await selling.quote(refusedOnes[0]);ck(r.status===200&&r.body.price===PRICES[refusedOnes[0].product],'reopening sells again, same intent included');
+
+ // 11. Migration over a database that already has purchases, written the way the previous version writes (rollback).
  {const D=(await import('better-sqlite3')).default,sql=f=>readFileSync(new URL('./domain/'+f,import.meta.url),'utf8'),m=new D(':memory:');
   m.pragma('foreign_keys=ON');m.exec('CREATE TABLE site_users(id TEXT PRIMARY KEY);CREATE TABLE wallet_ledger(id TEXT PRIMARY KEY)');m.exec(sql('0009_dota86_wallet.sql'));
   m.transaction(()=>m.exec(sql('0014_dota86_perks.sql'))).immediate();

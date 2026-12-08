@@ -34,3 +34,11 @@ Conversão de Marizetes em Diamantes, 1 para 1, só de ida. A Central debita e c
 - Antes de voltar a uma versão anterior da Central: desligar a chave e conferir que não há conversão em
   `pending_delivery` nem `void_pending` (a versão anterior entrega o evento sem a origem e o jogo recusa).
 - Testes: `node verify-dota86-diamonds.mjs` (exige `data/` sem o banco de staging).
+
+### Encerrar a venda antiga (SPEC-DOTA86-ENCERRAR-ANTIGAS-20261208)
+
+- `MZ_DOTA86_LEGACY_CLOSED=1` recusa cotação nova (e a renovação de uma aberta) de assinaturas e melhorias, com
+  `invalid_product`. Cotação já aberta ainda pode ser confirmada; entrega e anulação não mudam.
+- O encerramento termina quando não há cotação antiga aberta (até 15 min) nem compra antiga em `pending_delivery` ou
+  `void_pending`.
+- Se o jogo fechar a porta dos Diamantes, tirar a chave: ele volta a oferecer o que a Central estaria recusando.

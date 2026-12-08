@@ -38,7 +38,9 @@ export function intentFingerprint(i){return sha(JSON.stringify([i.id,i.subject,i
 
 // `diamonds` liga a conversão (MZ_DOTA86_DIAMONDS, desligada por padrão). `funding` é a origem que este ambiente
 // consome: 'sandbox' (dota86-dev, só saldo não pago) ou 'paid' (jogo novo, só saldo pago). Hoje só existe o sandbox.
-export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,weekly=null,diamonds=false,funding='sandbox'}={}){
+// `legacyClosed` (MZ_DOTA86_LEGACY_CLOSED) encerra a venda da tabela de preços: só recusa cotação, inclusive a renovação
+// de uma já aberta. Confirmação, fila e anulação não mudam, para o que já começou terminar.
+export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,weekly=null,diamonds=false,funding='sandbox',legacyClosed=false}={}){
  const db=lab.db;assertCandidate(db);
  if(funding!=='sandbox'&&funding!=='paid')throw Error('Invalid wallet funding');
  const limits=new Map();
@@ -81,7 +83,7 @@ export function createDota86WalletLab(lab,{now=()=>Date.now(),enabled=false,week
   const t=now();
   const conversion=d.product===DIAMOND_PRODUCT;
   // O jogo novo ('paid') só converte: assinatura e melhorias por Marizetes não existem lá.
-  const sold=conversion?diamonds:funding==='sandbox'&&Object.hasOwn(PRICES,d.product);
+  const sold=conversion?diamonds:!legacyClosed&&funding==='sandbox'&&Object.hasOwn(PRICES,d.product);
   const intent={id:uuid(d.intentId),subject:text(d.subject,255),product:sold?d.product:fail('invalid_product',409),
    quantity:conversion?integer(d.quantity,1,MAX_CONVERSION):d.quantity===1?1:fail('invalid'),
    fingerprint:typeof d.fingerprint==='string'&&/^[0-9a-f]{64}$/.test(d.fingerprint)?d.fingerprint:fail('invalid'),expires:integer(d.expiresAt,t+1,t+INTENT_TTL+5000)};

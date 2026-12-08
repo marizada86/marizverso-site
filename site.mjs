@@ -19,14 +19,14 @@ import {discordPage} from './discord-view.mjs';
 import {createRuthWalletLab,RUTH_WALLET_PATH} from './domain/ruth-wallet-lab.mjs';
 import {createDota86WalletLab,DOTA86_WALLET_PATH} from './domain/dota86-wallet-lab.mjs';
 import {createWeeklyReset} from './domain/wallet-weekly-reset.mjs';
-import {DOTA86_WALLET_ENABLED,DOTA86_DIAMONDS_ENABLED,WEEKLY_RESET} from './runtime-config.mjs';
+import {DOTA86_WALLET_ENABLED,DOTA86_DIAMONDS_ENABLED,DOTA86_LEGACY_CLOSED,WEEKLY_RESET} from './runtime-config.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 let init;
 async function setup(){
- const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),weekly=createWeeklyReset(lab,WEEKLY_RESET),{account:wallet}=createWalletLab(lab,{weekly}),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab,{weekly}),dota86Wallet=createDota86WalletLab(lab,{enabled:DOTA86_WALLET_ENABLED,diamonds:DOTA86_DIAMONDS_ENABLED,weekly}),rank=createRankLab(lab),site=createSitePlaytestView(domain);
+ const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),weekly=createWeeklyReset(lab,WEEKLY_RESET),{account:wallet}=createWalletLab(lab,{weekly}),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab,{weekly}),dota86Wallet=createDota86WalletLab(lab,{enabled:DOTA86_WALLET_ENABLED,diamonds:DOTA86_DIAMONDS_ENABLED,legacyClosed:DOTA86_LEGACY_CLOSED,weekly}),rank=createRankLab(lab),site=createSitePlaytestView(domain);
  const discord=createDiscordLink(lab,{config:lab.discordConfig,origin:ORIGIN});
  const metrics=createMetricsLab(lab);
  return {discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
