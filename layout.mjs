@@ -2,8 +2,8 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {LAB_NOTICE} from './runtime-config.mjs';
 const h=React.createElement;
-// Same header as app/shell.jsx, for pages rendered outside Next (e.g. authenticator setup). Roblox leaves the menu until ready.
-const links=[['/jogos','Jogos','Games'],['/acervo','Acervo','Collection'],['/apps','Apps','Apps']];
+// Same header as app/shell.jsx, for pages rendered outside Next (e.g. authenticator setup).
+const links=[['/jogos','Jogos','Games'],['/acervo','Acervo','Collection'],['/apps','Apps','Apps'],['/roblox','Roblox','Roblox']];
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
 export function page(title,body,me,balance,path,approved,lang){
  const en=lang==='en',suffix=en?'/en':'',theme=path.split('/')[1]||'home';

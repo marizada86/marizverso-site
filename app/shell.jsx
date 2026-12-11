@@ -2,8 +2,7 @@
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useEffect,useRef} from 'react';
-// Roblox stays reachable by URL but leaves the menu until its portfolio is ready (UX review 2026-11-29).
-const links=[['/jogos','Jogos','Games'],['/acervo','Acervo','Collection'],['/apps','Apps','Apps']];
+const links=[['/jogos','Jogos','Games'],['/acervo','Acervo','Collection'],['/apps','Apps','Apps'],['/roblox','Roblox','Roblox']];
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
 export default function Shell({view}){
  const router=useRouter(),main=useRef(null),menu=useRef(null),{title,body,me,balance,path,approved,lang,lab}=view,en=lang==='en',prefix=en?'/en':'',theme=path.split('/')[1]||'home';
