@@ -8,7 +8,7 @@ const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
 export function page(title,body,me,balance,path,approved,lang){
  const en=lang==='en',suffix=en?'/en':'',theme=path.split('/')[1]||'home';
  const nav=approved?[...links,['/playtest','Playtest','Playtest']]:links;
- const link=(href,pt,english)=>h('a',{key:href,href:suffix+href,'aria-current':(path===href||(href==='/acervo'&&['hqs','contos','historias','sistemas','modelagens-3d'].includes(theme)))?'page':undefined},en?english:pt);
+ const link=(href,pt,english)=>h('a',{key:href,href:suffix+href,'aria-current':(path===href||(href==='/roblox'&&theme==='roblox')||(href==='/acervo'&&['hqs','contos','historias','sistemas','modelagens-3d'].includes(theme)))?'page':undefined},en?english:pt);
  const languages=h('span',{className:'lang','aria-label':'Idioma / Language'},en?h('a',{href:path,hrefLang:'pt-BR'},'PT'):h('strong',{'aria-current':'true'},'PT'),h('span',{'aria-hidden':'true'},'·'),en?h('strong',{'aria-current':'true'},'EN'):h('a',{href:'/en'+(path==='/'?'':path),hrefLang:'en'},'EN'));
  const account=me?h('details',{className:'account-menu'},
   h('summary',{'aria-label':(en?'Account of ':'Conta de ')+me.name},h('span',{className:'avatar','aria-hidden':'true'},initial(me.name)),h('span',{className:'account-name'},me.name)),

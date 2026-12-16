@@ -1,4 +1,20 @@
 {
+  "robloxGames": [
+    {
+      "name": "MageCataclysm86",
+      "image": {"pt": "/roblox-assets/magecataclysm86/cover-pt.webp", "en": "/roblox-assets/magecataclysm86/cover-en.webp"},
+      "meta": {"pt": "Roblox · 16+", "en": "Roblox · 16+"},
+      "url": "https://www.roblox.com/games/71160004343082/MageCataclysm86",
+      "link": {"pt": "Jogar no Roblox", "en": "Play on Roblox"}
+    },
+    {
+      "name": "Nottblox",
+      "image": {"pt": "/roblox-assets/capa.png", "en": "/roblox-assets/capa.png"},
+      "meta": {"pt": "Roblox · Portfólio", "en": "Roblox · Portfolio"},
+      "url": "/roblox/nottblox",
+      "link": {"pt": "Ver portfólio", "en": "View portfolio"}
+    }
+  ],
   "roblox": {
     "models": [
       [

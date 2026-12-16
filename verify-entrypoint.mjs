@@ -24,7 +24,7 @@ try{
   ck(apps.includes('href="https://ruth.marizverso.com/"')&&apps.includes('/apps/ruth.png')&&apps.includes('<h2>Ruth</h2>'),'official Ruth card '+prefix);
   const head=apps.split('</header>')[0];
   ck(head.includes('href="'+prefix+'/apps"')&&!head.includes('href="'+prefix+'/ruth"'),'Apps menu replaces Ruth '+prefix);
-  ck(!head.includes('href="'+prefix+'/roblox"')&&head.includes('class="button primary signin"'),'provisional Roblox out of menu and sign-in button '+prefix);
+  ck(head.includes('href="'+prefix+'/roblox"')&&head.includes('class="button primary signin"'),'Roblox in menu and sign-in button '+prefix);
  }
  const ruthIcon=await req('/apps/ruth.png');ck(ruthIcon.ok&&Buffer.from(await ruthIcon.arrayBuffer()).equals(readFileSync(join(root,'public','apps','ruth.png'))),'approved public app icon');
  const localRuth=await(await req('/ruth')).text();ck(localRuth.includes('demonstração local')&&localRuth.includes('não é o aplicativo oficial'),'local Ruth demo explicitly separate');
@@ -43,7 +43,13 @@ try{
   ck(print.includes(prefix?'Models for 3D Printing':'Modelos para Impressão 3D')&&model.includes(prefix?'3D Models':'Modelos 3D'),'localized labels '+prefix);
   const legacy=await(await get(prefix+'/modelagens-3d/')).text();ck((legacy.match(/class="catalog-card"/g)||[]).length===8,'legacy all models '+prefix);
  }
- const rb=await(await get('/roblox/')).text(),re=await(await get('/en/roblox/')).text();
+ for(const [prefix,lang] of [['','pt'],['/en','en']]){
+  const page=await(await get(prefix+'/roblox/')).text();
+  ck((page.match(/class="catalog-card"/g)||[]).length===content.robloxGames.length&&content.robloxGames.every(g=>page.includes('<h2>'+g.name+'</h2>')&&page.includes(g.image[lang])&&page.includes(g.link[lang])),'Roblox game cards '+lang);
+  ck(page.includes('href="https://www.roblox.com/games/71160004343082/MageCataclysm86"')&&page.includes('href="'+prefix+'/roblox/nottblox"'),'Roblox card links '+lang);
+  const cover=await get(content.robloxGames[0].image[lang]);ck(cover.ok&&cover.headers.get('content-type')==='image/webp','MageCataclysm86 cover '+lang);
+ }
+ const rb=await(await get('/roblox/nottblox')).text(),re=await(await get('/en/roblox/nottblox')).text();
  ck((rb.match(/class="portfolio-card"/g)||[]).length===120&&rb.includes('Personagens')&&rb.includes('Locais'),'Roblox 115 characters and five places');
  ck((re.match(/class="portfolio-card"/g)||[]).length===120&&re.includes('Characters')&&re.includes('Locations'),'English Roblox and same entries');
  const refs=['capa.png',...content.roblox.models.map(x=>x[0]),...content.roblox.copy.pt.entries.map(x=>x[0])];

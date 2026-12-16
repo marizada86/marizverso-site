@@ -16,7 +16,7 @@ export default function Shell({view}){
  // Keep the current account section visible when the tab bar scrolls sideways on small screens.
  useEffect(()=>{const t=main.current?.querySelector('.account-sections [aria-current]');if(t)t.parentElement.scrollLeft=t.offsetLeft-t.parentElement.offsetLeft-16},[body]);
  const nav=approved?[...links,['/playtest','Playtest','Playtest']]:links;
- const active=href=>path===href||(href==='/acervo'&&['hqs','contos','historias','sistemas','modelagens-3d'].includes(theme));
+ const active=href=>path===href||(href==='/roblox'&&theme==='roblox')||(href==='/acervo'&&['hqs','contos','historias','sistemas','modelagens-3d'].includes(theme));
  const ordinaryLink=(href,pt,english)=><Link key={href} href={prefix+href} aria-current={active(href)?'page':undefined} prefetch={false}>{en?english:pt}</Link>;
  function handleClick(ev){
   const b=ev.target.closest('[data-password-toggle]');
