@@ -47,6 +47,7 @@ try{
   const page=await(await get(prefix+'/roblox/')).text();
   ck((page.match(/class="catalog-card"/g)||[]).length===content.robloxGames.length&&content.robloxGames.every(g=>page.includes('<h2>'+g.name+'</h2>')&&page.includes(g.image[lang])&&page.includes(g.link[lang])),'Roblox game cards '+lang);
   ck(page.includes('href="https://www.roblox.com/games/71160004343082/MageCataclysm86"')&&page.includes('href="'+prefix+'/roblox/nottblox"'),'Roblox card links '+lang);
+  ck(['https://www.youtube.com/watch?v=eayhmBIDpmk','https://www.youtube.com/shorts/xmI4QwrCCe4'].every(u=>page.includes('href="'+u+'"')),'MageCataclysm86 trailer and short links '+lang);
   const cover=await get(content.robloxGames[0].image[lang]);ck(cover.ok&&cover.headers.get('content-type')==='image/webp','MageCataclysm86 cover '+lang);
  }
  const rb=await(await get('/roblox/nottblox')).text(),re=await(await get('/en/roblox/nottblox')).text();

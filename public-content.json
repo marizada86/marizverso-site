@@ -5,7 +5,11 @@
       "image": {"pt": "/roblox-assets/magecataclysm86/cover-pt.webp", "en": "/roblox-assets/magecataclysm86/cover-en.webp"},
       "meta": {"pt": "Roblox · 16+", "en": "Roblox · 16+"},
       "url": "https://www.roblox.com/games/71160004343082/MageCataclysm86",
-      "link": {"pt": "Jogar no Roblox", "en": "Play on Roblox"}
+      "link": {"pt": "Jogar no Roblox", "en": "Play on Roblox"},
+      "extras": [
+        {"label": "Trailer", "url": "https://www.youtube.com/watch?v=eayhmBIDpmk"},
+        {"label": "Short", "url": "https://www.youtube.com/shorts/xmI4QwrCCe4"}
+      ]
     },
     {
       "name": "Nottblox",
