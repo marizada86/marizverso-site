@@ -3,3 +3,5 @@ data/
 .next-*/
 *RESULTADO*.json
 _reg_*.mjs
+
+/node_modules/
