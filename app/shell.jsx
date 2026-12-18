@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import {useRouter} from 'next/navigation';
 import {useEffect,useRef} from 'react';
+import {attachKrForm} from '../kr-client.mjs';
 const links=[['/jogos','Jogos','Games'],['/acervo','Acervo','Collection'],['/apps','Apps','Apps'],['/roblox','Roblox','Roblox']];
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
 export default function Shell({view}){
@@ -15,6 +16,8 @@ export default function Shell({view}){
  useEffect(()=>{if(menu.current)menu.current.open=false},[path]);
  // Keep the current account section visible when the tab bar scrolls sideways on small screens.
  useEffect(()=>{const t=main.current?.querySelector('.account-sections [aria-current]');if(t)t.parentElement.scrollLeft=t.offsetLeft-t.parentElement.offsetLeft-16},[body]);
+ // Envio de relatório da Atena (SPEC-034): liga o formulário da página /enviar-relatorio.
+ useEffect(()=>{const f=main.current?.querySelector('form[data-kr-form]');if(!f)return;return attachKrForm(f,{lang:en?'en':'pt'})},[body,en]);
  const nav=approved?[...links,['/playtest','Playtest','Playtest']]:links;
  const active=href=>path===href||(href==='/roblox'&&theme==='roblox')||(href==='/acervo'&&['hqs','contos','historias','sistemas','modelagens-3d'].includes(theme));
  const ordinaryLink=(href,pt,english)=><Link key={href} href={prefix+href} aria-current={active(href)?'page':undefined} prefetch={false}>{en?english:pt}</Link>;

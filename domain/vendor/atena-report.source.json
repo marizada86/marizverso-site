@@ -1,0 +1,5 @@
+{
+ "source": "packages/atena-portable/lib/report.cjs (repositório atena-driven-development)",
+ "sha256": "b2d81411507678800db0721d8ee78316d13139b6f120d7e8aee0c76b2bf405d2",
+ "note": "Cópia exata. Atualizar junto com cada versão da Atena; tools/test-site-parity.cjs compara os dois arquivos."
+}

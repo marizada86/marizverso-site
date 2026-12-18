@@ -1,0 +1,17 @@
+{
+ "note": "Hashes de payload das versões oficiais publicadas da Atena (recibo .atena/installation.json, campo payloadHash). Acrescentar a versão nova a cada publicação.",
+ "releases": [
+  {
+   "version": "0.7.0",
+   "payloadHash": "6e626b58686ced2814f2f6a9492ee3f2b00318842c8fba7dc987fce2f8b76b30"
+  },
+  {
+   "version": "1.0.0",
+   "payloadHash": "a3168a48066e5ed598f0a2567179d4895e7d9ff913c7f14867a6a84d66b98c35"
+  },
+  {
+   "version": "1.0.1",
+   "payloadHash": "300406451001d88a54dd7ccd293225a3df77ccbc268a99feb2321a05869a3600"
+  }
+ ]
+}

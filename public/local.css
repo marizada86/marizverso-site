@@ -86,3 +86,7 @@ select{font:inherit;padding:10px;border:1px solid #8998ae;border-radius:5px;back
 .metrics-chart{width:100%;max-width:640px;height:auto;border-bottom:1px solid #33435c}
 .metrics-table{width:100%;border-collapse:collapse}.metrics-table th{text-align:left;font-weight:400;overflow-wrap:anywhere}.metrics-table th,.metrics-table td{padding:6px 0;border-bottom:1px solid #33435c}.metrics-table td{text-align:right}
 .catalog-card .card-extras a{display:inline}
+
+.kr-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+
+[data-kr-status]:empty{display:none}

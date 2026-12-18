@@ -1,10 +1,10 @@
 // Política de privacidade da Central 2.0 (B-004; aprovada para criação pelo usuário em 2026-11-29; texto sujeito à revisão do titular).
 // Ao mudar o conteúdo, atualizar PRIVACY_PAGE_VERSION e a data.
-export const PRIVACY_PAGE_VERSION='1.2';
+export const PRIVACY_PAGE_VERSION='1.3';
 const CONTACT='admin@marizverso.com';
 const pt=`
 <section class="legal">
-<p class="muted">Versão ${PRIVACY_PAGE_VERSION} · atualizada em 3 de dezembro de 2026</p>
+<p class="muted">Versão ${PRIVACY_PAGE_VERSION} · atualizada em 18 de dezembro de 2026</p>
 <p>Esta política explica quais dados a conta Marizverso trata, para quê e quais são os seus direitos pela Lei Geral de Proteção de Dados (LGPD, Lei 13.709/2018). Vale para o site marizverso.com e para o login com a conta Marizverso em apps do Marizverso, como o Ruth.</p>
 <h2>Quem é responsável</h2>
 <p>O Marizverso é administrado por Guilherme Mariz Holanda, controlador dos dados. Contato para privacidade: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
@@ -15,6 +15,7 @@ const pt=`
 <li><strong>Verificação em duas etapas:</strong> se você ativar, guardamos a chave do autenticador e os códigos de recuperação de forma protegida.</li>
 <li><strong>Login com Google:</strong> se você escolher, recebemos do Google o seu nome, e-mail, a confirmação de que o e-mail é verificado e um identificador da conta Google. Não recebemos a sua senha do Google nem acesso a outros dados ou arquivos.</li>
 <li><strong>Discord (opcional):</strong> se você ligar sua conta ao servidor Dotinha86, guardamos só o ID e o nome do seu Discord, para liberar o cargo Membro e permitir um Discord por conta. Não recebemos o seu e-mail do Discord nem acesso às suas mensagens.</li>
+<li><strong>Relatórios de Conhecimento da Atena (opcional):</strong> se você enviar um relatório pela página de envio ou pelo comando da Atena, guardamos o arquivo que você enviou, a data do envio, o identificador de envio, o hash do arquivo e o registro do seu aceite. Não pedimos nome nem e-mail e não guardamos o seu IP neste envio. O arquivo fica em área não pública, é visto só pela administração e é descartado em até 90 dias, ou antes, se for rejeitado, ingerido ou retirado. Para pedir a retirada, envie o identificador de envio ao contato de privacidade. Depois que uma lição for agregada em uma nota genérica, a retirada não se aplica. O conteúdo é dedicado ao domínio público (CC0 1.0).</li>
 <li><strong>Carteira:</strong> saldo e histórico de Marizetes e itens adquiridos.</li>
 <li><strong>Convites de campanha no Ruth:</strong> quando um Mestre convida alguém por e-mail, guardamos o e-mail convidado, a campanha, quem convidou e o estado do convite (enviado, aceito, recusado, expirado ou cancelado). O e-mail recebe só um aviso; o convite é aceito dentro do Ruth, pela conta com esse mesmo e-mail.</li>
 <li><strong>Playtest:</strong> a sua solicitação, o aceite das regras e as decisões da equipe.</li>
@@ -57,7 +58,7 @@ const pt=`
 </section>`;
 const en=`
 <section class="legal">
-<p class="muted">Version ${PRIVACY_PAGE_VERSION} · updated December 3, 2026</p>
+<p class="muted">Version ${PRIVACY_PAGE_VERSION} · updated December 18, 2026</p>
 <p>This policy explains which data the Marizverso account processes, why, and your rights under Brazil's General Data Protection Law (LGPD, Law 13,709/2018). It covers marizverso.com and signing in with the Marizverso account in Marizverso apps such as Ruth.</p>
 <h2>Who is responsible</h2>
 <p>Marizverso is run by Guilherme Mariz Holanda, the data controller. Privacy contact: <a href="mailto:${CONTACT}">${CONTACT}</a>.</p>
@@ -68,6 +69,7 @@ const en=`
 <li><strong>Two-step verification:</strong> if you turn it on, the authenticator key and backup codes are stored in protected form.</li>
 <li><strong>Sign in with Google:</strong> if you choose it, Google sends us your name, email, whether the email is verified and a Google account identifier. We never receive your Google password or access to other data or files.</li>
 <li><strong>Discord (optional):</strong> if you link your account to the Dotinha86 server, we only keep your Discord ID and name, to give you the Membro role and to allow one Discord per account. We do not receive your Discord email or access to your messages.</li>
+<li><strong>Atena knowledge reports (optional):</strong> if you send a report through the submission page or the Atena command, we keep the file you sent, the submission date, the submission id, the file hash and the record of your consent. We do not ask for a name or e-mail and we do not store your IP for this submission. The file stays in a non-public area, is seen only by the administration and is deleted within 90 days, or sooner if rejected, ingested or withdrawn. To ask for withdrawal, send the submission id to the privacy contact. Once a lesson is merged into a generic note, withdrawal no longer applies. The content is dedicated to the public domain (CC0 1.0).</li>
 <li><strong>Wallet:</strong> Marizete balance, history and acquired items.</li>
 <li><strong>Campaign invitations in Ruth:</strong> when a Game Master invites someone by email, we keep the invited email, the campaign, who sent the invitation and its status (sent, accepted, declined, expired or cancelled). The email is only a notice; the invitation is accepted inside Ruth, by the account with that same email.</li>
 <li><strong>Playtest:</strong> your application, acceptance of the rules and team decisions.</li>

@@ -42,6 +42,8 @@ export const WEEKLY_RESET={enabled:process.env.MZ_WALLET_WEEKLY_RESET==='1',amou
  from:process.env.MZ_WALLET_RESET_FROM||null};
 // Optional start: a Thursday (YYYY-MM-DD). Validated again by createWeeklyReset; refused here at startup.
 if(WEEKLY_RESET.from&&!(/^\d{4}-\d{2}-\d{2}$/.test(WEEKLY_RESET.from)&&new Date(WEEKLY_RESET.from+'T00:00:00Z').getUTCDay()===4))throw Error('Invalid weekly reset start');
+// Recepção de Relatórios de Conhecimento da Atena (SPEC-034): desligada por padrão. Liga a API /api/kr/*, a página de envio e a fila da administração.
+export const KR_INTAKE_ENABLED=process.env.MZ_KR_INTAKE==='1';
 export const COOKIE_PREFIX=PRODUCTION?'mz':STAGING?'mz_staging':'mz_lab';
 
 if(process.env.MZ_TEST_SMTP_ENABLED&&(!STAGING||process.env.MZ_TEST_SMTP_ENABLED!=='1'))throw Error('Test SMTP requires staging profile');

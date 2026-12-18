@@ -276,7 +276,7 @@ try{
  ck(page.includes('Link removed')&&page.includes('/actions/discord-link?lang=en'),'English page');
  back=await visit(await browser('?lang=en'));ck(back.headers.get('location')==='/en/discord/dotinha?r=linked','callback keeps the language');
  ck((await visit('/api/auth/discord/callback',{method:'POST'})).status===404,'callback is GET only');
- const privacy=await text('/privacidade',{cookie:''});ck(privacy.includes('Versão 1.2')&&privacy.includes('Discord (opcional)'),'privacy page covers Discord');
+ const privacy=await text('/privacidade',{cookie:''});ck(privacy.includes('Versão 1.3')&&privacy.includes('Discord (opcional)'),'privacy page covers Discord');
 
  // ---------- A7: sem configuração ----------
  const off=execFileSync(process.execPath,['--input-type=module','-e',`

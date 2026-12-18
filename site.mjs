@@ -19,9 +19,13 @@ import {discordPage} from './discord-view.mjs';
 import {createRuthWalletLab,RUTH_WALLET_PATH} from './domain/ruth-wallet-lab.mjs';
 import {createDota86WalletLab,DOTA86_WALLET_PATH} from './domain/dota86-wallet-lab.mjs';
 import {createWeeklyReset} from './domain/wallet-weekly-reset.mjs';
+import {createKrIntake,krApi,KR_API_PATHS} from './domain/kr-intake.mjs';
+import {krSubmitPage,krAdminPage} from './kr-view.mjs';
+import {KR_INTAKE_ENABLED} from './runtime-config.mjs';
 import {DOTA86_WALLET_ENABLED,DOTA86_DIAMONDS_ENABLED,DOTA86_LEGACY_CLOSED,WEEKLY_RESET} from './runtime-config.mjs';
 import {randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json','cache-control':'no-store'}});
 let init;
@@ -29,7 +33,8 @@ async function setup(){
  const lab=await createAccountLab({qa:process.env.MZ_LOCAL_WEB_QA==='framework'?'framework':process.env.MZ_LOCAL_WEB_QA==='1'?'web':false}),ruth=createRuthLab(lab),weekly=createWeeklyReset(lab,WEEKLY_RESET),{account:wallet}=createWalletLab(lab,{weekly}),domain=createPlaytestLab(lab),staff=createAdminLab(lab),session=createSessionLab(lab,domain),ruthWallet=createRuthWalletLab(lab,{weekly}),dota86Wallet=createDota86WalletLab(lab,{enabled:DOTA86_WALLET_ENABLED,diamonds:DOTA86_DIAMONDS_ENABLED,legacyClosed:DOTA86_LEGACY_CLOSED,weekly}),rank=createRankLab(lab),site=createSitePlaytestView(domain);
  const discord=createDiscordLink(lab,{config:lab.discordConfig,origin:ORIGIN});
  const metrics=createMetricsLab(lab);
- return {discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
+ const kr=createKrIntake({dir:process.env.MZ_KR_DIR||fileURLToPath(new URL('./data/kr-intake',import.meta.url)),enabled:KR_INTAKE_ENABLED});
+ return {kr,discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly};
 }
 const form=(action,fields,button,variant='primary')=>'<form method="post" action="'+action+'">'+fields+'<button class="'+variant+'">'+button+'</button></form>';
 const initial=name=>(Array.from(String(name??'').trim())[0]??'?').toUpperCase();
@@ -89,12 +94,14 @@ export async function handle(req,{viewOnly=false}={}){
  if(req.method==='GET'&&['/local.css','/local.js','/marizete-oficial.png','/marizverso-symbol.png'].includes(path)){
   return new Response(readFileSync(new URL('./public'+path,import.meta.url)),{headers:{'content-type':path.endsWith('.css')?'text/css; charset=utf-8':path.endsWith('.js')?'text/javascript; charset=utf-8':'image/png','cache-control':'no-store'}})
  }
- const {discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
+ const {kr,discord,metrics,lab,ruth,wallet,domain,site,rank,staff,session,ruthWallet,dota86Wallet,weekly}=await (init??=setup());
  // Server-to-server Ruth wallet API: bearer/projector credentials only, never cookies or forms.
  if(url.pathname.startsWith(RUTH_WALLET_PATH+'/'))return ruthWallet.handle(req,{delegated:lab.ruthWalletDelegated});
  if(url.pathname.startsWith(DOTA86_WALLET_PATH+'/'))return dota86Wallet.handle(req,{delegated:lab.dota86WalletDelegated});
  // Weekly Marizete renewal notice for apps (B-W): bearer token of the Ruth or Dota86 client, never cookies or forms.
  if(url.pathname==='/api/wallet/weekly-reset'||url.pathname==='/api/wallet/weekly-reset/ack')return weeklyApi(req,url,lab,weekly);
+ // Recepção de relatórios da Atena: sem cookie nem sessão; só vale com MZ_KR_INTAKE=1.
+ if(KR_API_PATHS.includes(url.pathname))return krApi(kr,req,url);
  if(path.startsWith('/api/account-auth/')&&req.method==='GET')return lab.handle(req);
  if(req.method==='POST'&&['/api/account-auth/oauth2/token','/api/account-auth/oauth2/introspect','/api/account-auth/oauth2/revoke','/api/account-auth/oauth2/consent'].includes(path))return lab.handle(req);
  const headers=new Headers(req.headers);
@@ -233,6 +240,12 @@ export async function handle(req,{viewOnly=false}={}){
    const v=await metrics.refresh();
    return go('/conta/metricas?r='+(v.ok?'ok':v.code==='wait'?'wait':'falha'));
   }
+  else if(path==='/actions/kr-decide'){
+   if(!kr.enabled)return json({ok:false},404);
+   if(!await staff.isAdmin(headers))return render(L('Relatórios recebidos','Received reports'),'<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
+   const v=kr.decide(String(data.id??''),String(data.mode??''));
+   return go('/conta/kr-recebidos?r='+(v.ok?String(data.mode):'erro'));
+  }
   else if(path==='/actions/admin-credit'){
    const v=await staff.grantCredits(headers,data.email,Number(data.amount),data.request,data.note||undefined);
    if(v.ok)return go('/conta/carteira-admin?ok=1');
@@ -315,6 +328,24 @@ export async function handle(req,{viewOnly=false}={}){
   const r=url.searchParams.get('r'),notice={ok:L('Dados atualizados.','Data refreshed.'),wait:L('Espere um minuto antes de atualizar de novo.','Wait a minute before refreshing again.'),falha:L('Não foi possível atualizar. O que já estava guardado continua.','Could not refresh. Stored data was kept.')}[r];
   return render(title,metricsBody({snaps:metrics.list(),L,configured:metrics.configured,metric:url.searchParams.get('m'),notice,refreshForm:form('/actions/metrics-refresh','',L('Atualizar agora','Refresh now'),'secondary'),now:metrics.now(),discord:metrics.discord()}));
  }
+ // Download de um relatório (só administração): anexo, nunca exibido. Fica em /api/ porque a página do Next não serve arquivos.
+ if(kr.enabled&&url.pathname.startsWith('/api/kr/download/')){
+  if(!await staff.isAdmin(headers))return json({ok:false},403);
+  const file=/^\/api\/kr\/download\/([0-9a-f-]{36})$/.exec(url.pathname);
+  const item=file&&req.method==='GET'?kr.read(file[1]):null;
+  if(!item)return json({ok:false},404);
+  return new Response(item.bytes,{headers:{'content-type':'text/markdown; charset=utf-8','content-disposition':'attachment; filename="KR-'+file[1].slice(0,8)+'.md"','cache-control':'no-store, private','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; sandbox"}});
+ }
+ // Fila de relatórios da Atena (só administração). O conteúdo é texto de terceiros: baixado como anexo, nunca exibido.
+ if(kr.enabled&&path.startsWith('/conta/kr-recebidos')){
+  const title=L('Relatórios de Conhecimento recebidos','Received knowledge reports');
+  if(!await staff.isAdmin(headers))return render(title,'<p>'+L('Área reservada à administração.','Reserved for administrators.')+'</p>',403);
+  if(path!=='/conta/kr-recebidos')return json({ok:false},404);
+  const notes={accept:L('Aprovado para ingestão.','Approved for ingestion.'),reject:L('Rejeitado e apagado.','Rejected and deleted.'),ingested:L('Marcado como ingerido; arquivo apagado.','Marked as ingested; file deleted.'),erro:L('Operação não permitida neste estado.','Operation not allowed in this state.')};
+  const view=krAdminPage({L,items:kr.list(),notice:notes[url.searchParams.get('r')],form,hidden});
+  return render(view.title,view.body);
+ }
+ if(kr.enabled&&path==='/enviar-relatorio'){const view=krSubmitPage({L});return render(view.title,view.body);}
  if(path==='/conta/carteira-admin'){
   const team=await staff.team(headers);
   if(!team.ok)return render(L('Crédito de Marizetes','Marizete credit'),'<p>'+L('Área reservada à administração.','Reserved for administration.')+'</p>',403);
@@ -391,7 +422,7 @@ export async function handle(req,{viewOnly=false}={}){
    carteira:'<section><h2>'+L('Carteira','Wallet')+'</h2><p class="balance-large">'+marizetes(balance)+'</p><p>'+L('Marizetes são a moeda do Marizverso, usada em conteúdos e apps como o Ruth e o Dotinha+. Não há transferência nem saque.','Marizetes are the Marizverso currency, used for content and apps such as Ruth and Dotinha+. No transfers or withdrawals.')+'</p><a class="button primary" href="/carteira">'+L('Ver histórico e catálogo','View history and catalog')+'</a></section>',
    playtest:'<section><h2>Playtest</h2><p>'+L('O programa Playtest dá acesso antecipado aos jogos do Marizverso em troca de relatos sobre o que você jogou.','The Playtest program gives early access to Marizverso games in exchange for reports on what you played.')+'</p><p>'+L('Situação','Status')+': <strong>'+e(ptLabel)+'</strong></p>'+(program?.canRequest?form('/actions/apply','<label class="check"><input type="checkbox" name="accept" value="yes" required> '+L('Aceito as regras do programa.','I accept the program rules.')+'</label>',L('Solicitar participação','Apply')):'')+(program?.state==='approved'?'<a class="button primary" href="/playtest">'+L('Acessar área Playtest','Open Playtest area')+'</a>':'')+'</section>',
    privacidade:'<section><h2>'+L('Placar público','Public leaderboard')+'</h2><p>'+(alias?L('Você aparece no placar público como ','You appear on the public leaderboard as ')+'<strong>'+e(alias)+'</strong>.':L('Você não aparece no placar público.','You do not appear on the public leaderboard.'))+'</p><p class="muted">'+L('Só o pseudônimo e a pontuação são públicos; seu nome e e-mail nunca aparecem.','Only the alias and score are public; your name and email never appear.')+'</p>'+form('/actions/alias',input('alias',L('Pseudônimo','Alias'),'text',alias?'value="'+e(alias)+'"':'')+'<label class="check"><input type="checkbox" name="consent" value="yes"'+(alias?' checked':'')+'> '+L('Aceito aparecer no placar público','I agree to appear publicly')+'</label>',L('Salvar preferência','Save preference'))+'</section>',
-   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li><li><a href="/conta/metricas">'+L('Métricas dos jogos','Game metrics')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest (administração)','Review Playtest applications (admin)')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
+   equipe:'<section class="team-area"><h2>'+L('Área da equipe','Team area')+'</h2><ul class="link-list">'+(teamAdmin?'<li><a href="/conta/equipe-papeis">'+L('Papéis da equipe','Team roles')+'</a></li>'+(kr.enabled?'<li><a href="/conta/kr-recebidos">'+L('Relatórios de conhecimento recebidos','Received knowledge reports')+'</a></li>':'')+'<li><a href="/conta/metricas">'+L('Métricas dos jogos','Game metrics')+'</a></li>':'')+(review?.ok?'<li><a href="/conta/playtest-revisao">'+L('Revisar solicitações de Playtest (administração)','Review Playtest applications (admin)')+'</a></li>':'')+(ruthAdmin.ok?'<li><a href="/conta/ruth-identidade">'+(LAB_NOTICE?L('Identidade Ruth (homologação)','Ruth identity (staging)'):L('Identidade Ruth','Ruth identity'))+'</a></li><li><a href="/conta/ruth-carteira">'+L('Carteira do Ruth','Ruth wallet')+'</a></li><li><a href="/conta/carteira-admin">'+L('Creditar Marizetes','Credit Marizetes')+'</a></li>':'')+'</ul></section>'
   };
   return render(L('Minha Conta','My Account'),weeklyBanner+staffNotice+hero+nav+'<div class="account-panel">'+sections[tab]+'</div>');
  }
