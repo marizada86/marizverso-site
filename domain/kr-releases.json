@@ -20,6 +20,10 @@
   {
    "version": "1.1.1",
    "payloadHash": "92022a29ad21d9e4e5a22c6ae618ee840efbf8f40e75aa148a1f89ea56c72b83"
+  },
+  {
+   "version": "1.2.0",
+   "payloadHash": "7d636ed4fd2ab2e63e3980d0f4c45ca8e99c172495a19074ce199e867f172eba"
   }
  ]
 }
