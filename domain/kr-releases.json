@@ -24,6 +24,10 @@
   {
    "version": "1.2.0",
    "payloadHash": "7d636ed4fd2ab2e63e3980d0f4c45ca8e99c172495a19074ce199e867f172eba"
+  },
+  {
+   "version": "1.3.0",
+   "payloadHash": "3ca2729ffe25749b1199e47d64653e6e84110fd446c18e0bf250371fd72c407b"
   }
  ]
 }
